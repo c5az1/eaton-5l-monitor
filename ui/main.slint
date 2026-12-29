@@ -1,0 +1,138 @@
+export component MainWindow inherits Window {
+    title: "Eaton 5L Monitor";
+    width: 900px;
+    height: 620px;
+    background: #10141c;
+
+    in-out property<string> connection_status: "Disconnected";
+    in-out property<string> app_version: "";
+    in-out property<string> input_voltage: "-- V";
+    in-out property<string> output_voltage: "-- V";
+    in-out property<string> battery_voltage: "-- V";
+    in-out property<string> battery_capacity: "--%";
+    in-out property<string> load_percentage: "--%";
+    in-out property<string> frequency: "-- Hz";
+    in-out property<string> operating_mode: "Unknown";
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 16px;
+
+        HorizontalLayout {
+            alignment: space-between;
+
+            Text {
+                text: "EATON 5L MONITOR";
+                color: #f1f5f9;
+                font-size: 24px;
+                font-weight: 700;
+            }
+
+            Text {
+                text: root.connection_status;
+                color: #83e6ae;
+                font-size: 12px;
+            }
+        }
+
+        Text {
+            text: "POWER MONITORING";
+            color: #8995a8;
+            font-size: 11px;
+        }
+
+        GridLayout {
+            spacing: 12px;
+
+            for item[index] in [
+                { name: "INPUT VOLTAGE", value: root.input_voltage },
+                { name: "OUTPUT VOLTAGE", value: root.output_voltage },
+                { name: "BATTERY", value: root.battery_capacity },
+                { name: "UPS LOAD", value: root.load_percentage }
+            ]: Rectangle {
+                row: index / 2;
+                col: Math.mod(index, 2);
+                background: #1b2330;
+                border-radius: 10px;
+                min-height: 110px;
+
+                VerticalLayout {
+                    padding: 16px;
+                    alignment: center;
+                    Text {
+                        text: item.name;
+                        color: #8995a8;
+                        font-size: 11px;
+                    }
+                    Text {
+                        text: item.value;
+                        color: #f1f5f9;
+                        font-size: 28px;
+                        font-weight: 700;
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: "ELECTRICAL DETAILS";
+            color: #8995a8;
+            font-size: 11px;
+        }
+
+        Rectangle {
+            background: #1b2330;
+            border-radius: 10px;
+
+            VerticalLayout {
+                padding: 16px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    Text { text: "Battery Voltage"; color: #aab5c5; }
+                    horizontal-stretch: 1;
+                    Text { text: root.battery_voltage; color: #f1f5f9; }
+                }
+
+                HorizontalLayout {
+                    Text { text: "Frequency"; color: #aab5c5; }
+                    horizontal-stretch: 1;
+                    Text { text: root.frequency; color: #f1f5f9; }
+                }
+
+                HorizontalLayout {
+                    Text { text: "Operating Mode"; color: #aab5c5; }
+                    horizontal-stretch: 1;
+                    Text { text: root.operating_mode; color: #83e6ae; }
+                }
+            }
+        }
+
+        Text {
+            text: "VOLTAGE HISTORY";
+            color: #8995a8;
+            font-size: 11px;
+        }
+
+        Rectangle {
+            background: #1b2330;
+            border-radius: 10px;
+            min-height: 100px;
+
+            Text {
+                text: "Voltage history chart - awaiting telemetry";
+                color: #8995a8;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        horizontal-stretch: 1;
+
+        Text {
+            text: "Eaton 5L | VID 0665 | PID 5161 | v" + root.app_version;
+            color: #64748b;
+            font-size: 10px;
+        }
+    }
+}

@@ -1,0 +1,10 @@
+/workspaces/eaton-5l-monitor/target/debug/build/zbus_macros/56f127c0e13ea665/out/zbus_macros-56f127c0e13ea665.d: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/error.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/iface.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/proxy.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/utils.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/../README.md
+
+/workspaces/eaton-5l-monitor/target/debug/build/zbus_macros/56f127c0e13ea665/out/libzbus_macros-56f127c0e13ea665.so: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/error.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/iface.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/proxy.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/utils.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/../README.md
+
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/lib.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/error.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/iface.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/proxy.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/utils.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/zbus_macros-5.19.2/src/../README.md:

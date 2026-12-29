@@ -1,0 +1,10 @@
+/workspaces/eaton-5l-monitor/target/x86_64-pc-windows-msvc/release/build/potential_utf/2d11f97b677683dd/out/potential_utf-2d11f97b677683dd.d: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/uchar.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/ustr.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/writeable.rs
+
+/workspaces/eaton-5l-monitor/target/x86_64-pc-windows-msvc/release/build/potential_utf/2d11f97b677683dd/out/libpotential_utf-2d11f97b677683dd.rlib: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/uchar.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/ustr.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/writeable.rs
+
+/workspaces/eaton-5l-monitor/target/x86_64-pc-windows-msvc/release/build/potential_utf/2d11f97b677683dd/out/libpotential_utf-2d11f97b677683dd.rmeta: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/uchar.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/ustr.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/writeable.rs
+
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/lib.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/uchar.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/ustr.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/potential_utf-0.1.6/src/writeable.rs:

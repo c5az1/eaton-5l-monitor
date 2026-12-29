@@ -1,0 +1,11 @@
+cargo:rerun-if-changed=/workspaces/eaton-5l-monitor/ui/main.slint
+cargo:rerun-if-env-changed=SLINT_STYLE
+cargo:rerun-if-env-changed=SLINT_FONT_SIZES
+cargo:rerun-if-env-changed=SLINT_SCALE_FACTOR
+cargo:rerun-if-env-changed=SLINT_ASSET_SECTION
+cargo:rerun-if-env-changed=SLINT_EMBED_RESOURCES
+cargo:rerun-if-env-changed=SLINT_EMIT_DEBUG_INFO
+cargo:rerun-if-env-changed=SLINT_LIVE_PREVIEW
+cargo:rerun-if-env-changed=SLINT_BUNDLE_TRANSLATIONS
+cargo:rerun-if-env-changed=SLINT_ENABLE_EXPERIMENTAL_FEATURES
+cargo:rustc-env=SLINT_INCLUDE_GENERATED=/workspaces/eaton-5l-monitor/target/debug/build/eaton-5l-monitor/19d07152add1b8c5/out/main.rs

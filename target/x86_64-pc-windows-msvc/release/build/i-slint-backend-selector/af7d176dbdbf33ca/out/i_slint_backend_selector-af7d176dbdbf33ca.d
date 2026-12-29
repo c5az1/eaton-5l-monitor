@@ -1,0 +1,9 @@
+/workspaces/eaton-5l-monitor/target/x86_64-pc-windows-msvc/release/build/i-slint-backend-selector/af7d176dbdbf33ca/out/i_slint_backend_selector-af7d176dbdbf33ca.d: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/api.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/README.md
+
+/workspaces/eaton-5l-monitor/target/x86_64-pc-windows-msvc/release/build/i-slint-backend-selector/af7d176dbdbf33ca/out/libi_slint_backend_selector-af7d176dbdbf33ca.rlib: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/api.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/README.md
+
+/workspaces/eaton-5l-monitor/target/x86_64-pc-windows-msvc/release/build/i-slint-backend-selector/af7d176dbdbf33ca/out/libi_slint_backend_selector-af7d176dbdbf33ca.rmeta: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/api.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/README.md
+
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/lib.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/api.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/i-slint-backend-selector-1.19.1/README.md:

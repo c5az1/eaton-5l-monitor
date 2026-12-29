@@ -1,0 +1,9 @@
+/workspaces/eaton-5l-monitor/target/x86_64-pc-windows-msvc/release/build/accesskit_winit/cedadbf89e43fdbc/out/accesskit_winit-cedadbf89e43fdbc.d: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/platform_impl/mod.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/platform_impl/windows.rs
+
+/workspaces/eaton-5l-monitor/target/x86_64-pc-windows-msvc/release/build/accesskit_winit/cedadbf89e43fdbc/out/libaccesskit_winit-cedadbf89e43fdbc.rlib: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/platform_impl/mod.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/platform_impl/windows.rs
+
+/workspaces/eaton-5l-monitor/target/x86_64-pc-windows-msvc/release/build/accesskit_winit/cedadbf89e43fdbc/out/libaccesskit_winit-cedadbf89e43fdbc.rmeta: /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/lib.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/platform_impl/mod.rs /home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/platform_impl/windows.rs
+
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/lib.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/platform_impl/mod.rs:
+/home/codespace/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/accesskit_winit-0.34.3/src/platform_impl/windows.rs:

@@ -1,0 +1,208 @@
+name: Build & Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump_type:
+        description: Semantic version increment for this release
+        required: true
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+        default: patch
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  build-release:
+    name: Build Windows x64 release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate release branch
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" != "branch" ]]; then
+            echo "::error::Releases must be run from a branch, not ${GITHUB_REF_TYPE}."
+            exit 1
+          fi
+
+          case "${GITHUB_REF_NAME}" in
+            main|release/*) ;;
+            *)
+              echo "::error::Unsupported release branch '${GITHUB_REF_NAME}'. Use 'main' or 'release/*'."
+              exit 1
+              ;;
+          esac
+
+      - name: Check out selected release branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            clang \
+            libclang-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libgl1-mesa-dev \
+            libssl-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxkbcommon-dev \
+            lld \
+            llvm \
+            pkg-config
+
+      - name: Install Rust stable and Windows target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install cargo-xwin and cargo-edit
+        run: |
+          cargo install cargo-xwin --locked
+          cargo install cargo-edit --locked
+
+      - name: Fetch all tags
+        run: git fetch --force --tags
+
+      - name: Set up Node.js for SemVer resolution
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install SemVer resolver dependency
+        run: npm install --prefix "$RUNNER_TEMP/version-tools" --no-save --ignore-scripts semver@7.7.2
+
+      - name: Determine next version
+        id: version
+        env:
+          BUMP_TYPE: ${{ inputs.bump_type }}
+          NODE_PATH: ${{ runner.temp }}/version-tools/node_modules
+        shell: bash
+        run: |
+          CURRENT_VERSION="$(cargo metadata --no-deps --format-version 1 | node -e \
+            'let input = ""; process.stdin.on("data", chunk => input += chunk); process.stdin.on("end", () => { const metadata = JSON.parse(input); const root = metadata.packages.find(pkg => pkg.name === "eaton-5l-monitor"); if (!root) process.exit(1); process.stdout.write(root.version); });')"
+          git tag --list | node scripts/next-version.cjs "$BUMP_TYPE" "$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Reject an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git show-ref --verify --quiet "refs/tags/v${{ steps.version.outputs.version }}"; then
+            echo "::error::Tag v${{ steps.version.outputs.version }} already exists."
+            exit 1
+          fi
+          if gh release view "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+            echo "::error::GitHub Release v${{ steps.version.outputs.version }} already exists."
+            exit 1
+          fi
+
+      - name: Update Cargo package version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: cargo set-version "$VERSION"
+
+      - name: Build Windows x64 executable
+        run: cargo xwin build --release --target x86_64-pc-windows-msvc
+
+      - name: Verify executable and prepare release assets
+        id: assets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          EXE_PATH="target/x86_64-pc-windows-msvc/release/eaton-5l-monitor.exe"
+          if [[ ! -f "$EXE_PATH" ]]; then
+            echo "::error::Expected executable was not produced: $EXE_PATH"
+            exit 1
+          fi
+
+          ASSET="eaton-5l-monitor-v${VERSION}-windows-x64.exe"
+          CHECKSUM="${ASSET}.sha256"
+          cp "$EXE_PATH" "$ASSET"
+          sha256sum "$ASSET" > "$CHECKSUM"
+          echo "exe=$ASSET" >> "$GITHUB_OUTPUT"
+          echo "checksum=$CHECKSUM" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$ASSET" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Commit version metadata and push release tag
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock
+
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): v${VERSION}"
+          fi
+
+          git tag -a "v${VERSION}" -m "Release v${VERSION}"
+          git push --atomic origin \
+            "HEAD:refs/heads/${GITHUB_REF_NAME}" \
+            "refs/tags/v${VERSION}"
+
+      - name: Generate release notes
+        id: notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS_TAG: ${{ steps.version.outputs.previous_tag }}
+          EXE_ASSET: ${{ steps.assets.outputs.exe }}
+          CHECKSUM_ASSET: ${{ steps.assets.outputs.checksum }}
+          SHA256: ${{ steps.assets.outputs.sha256 }}
+        shell: bash
+        run: |
+          if [[ -n "$PREVIOUS_TAG" ]]; then
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="v${VERSION}" \
+              -f target_commitish="${GITHUB_REF_NAME}" \
+              -f previous_tag_name="$PREVIOUS_TAG" \
+              --jq '.body' > "$RUNNER_TEMP/generated-notes.md"
+          else
+            gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+              -f tag_name="v${VERSION}" \
+              -f target_commitish="${GITHUB_REF_NAME}" \
+              --jq '.body' > "$RUNNER_TEMP/generated-notes.md"
+          fi
+
+          {
+            printf '# Eaton 5L Monitor v%s\n\n' "$VERSION"
+            printf -- '- Release date: %s\n' "$(date -u +%Y-%m-%d)"
+            printf -- '- Windows architecture: x86_64 (Windows 10/11)\n'
+            printf -- '- Build configuration: Rust stable, release profile, MSVC target via cargo-xwin\n'
+            printf -- '- Windows executable: [Download %s](https://github.com/%s/releases/download/v%s/%s)\n' \
+              "$EXE_ASSET" "$GITHUB_REPOSITORY" "$VERSION" "$EXE_ASSET"
+            printf -- '- SHA256: `%s` (also provided in `%s`)\n\n' "$SHA256" "$CHECKSUM_ASSET"
+            printf '## Changes since the previous release\n\n'
+            cat "$RUNNER_TEMP/generated-notes.md"
+          } > "$RUNNER_TEMP/release-notes.md"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          EXE_ASSET: ${{ steps.assets.outputs.exe }}
+          CHECKSUM_ASSET: ${{ steps.assets.outputs.checksum }}
+        run: |
+          gh release create "v${VERSION}" "$EXE_ASSET" "$CHECKSUM_ASSET" \
+            --title "Eaton 5L Monitor v${VERSION}" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            --verify-tag
