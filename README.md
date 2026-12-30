@@ -30,28 +30,27 @@ The Windows executable is written to:
 target/x86_64-pc-windows-msvc/release/eaton-5l-monitor.exe
 ```
 
-## Create a release
+## Build a Windows artifact
 
-Releases are built manually by GitHub Actions; pushes and pull requests do not start a release build.
+The Windows x64 build is started manually in GitHub Actions. It does not create a commit, tag, or GitHub Release.
 
-1. Push the changes to `main` or a `release/*` branch.
-2. Open **GitHub → Actions → Build & Release → Run workflow**.
-3. Select the release branch and choose `patch`, `minor`, or `major` for `bump_type`.
-4. Start the workflow and wait for the Windows x64 build and release.
-5. Download the executable and its `.sha256` checksum from the GitHub Release.
+1. Push the changes to any branch.
+2. Open **GitHub → Actions → Build (manual) → Run workflow**.
+3. Optionally enter `version` as stable `X.Y.Z`; otherwise choose `patch`, `minor`, or `major` for `bump_type`.
+4. Download the executable and its `.sha256` checksum from the workflow run's artifact.
 
-The workflow builds on Ubuntu using Rust stable and `cargo-xwin`. It checks out the selected release branch, updates `Cargo.toml` and `Cargo.lock`, builds and verifies the executable, then commits the version metadata, pushes a `vX.Y.Z` tag, and publishes a GitHub Release with generated change notes. A failed build does not commit version metadata or create a tag or release.
+The workflow tests on Ubuntu, updates the package version only in its runner, and cross-compiles with `cargo-xwin`. Artifacts are named `eaton-5l-monitor-vX.Y.Z-build.N-windows-x64`; `N` is the GitHub Actions run number. Each artifact contains the `.exe` and matching `.sha256` file and is retained for 14 days.
 
 ## Version numbering
 
-Versions use stable Semantic Versioning (`MAJOR.MINOR.PATCH`). The first release uses the current `Cargo.toml` version without incrementing it. Later releases increment the latest stable SemVer Git tag:
+The workflow version is `X.Y.Z-build.N`. When `version` is supplied, its `X.Y.Z` value is used directly. Otherwise the workflow increments the latest stable SemVer Git tag:
 
 - `patch`: `0.1.0` → `0.1.1`
 - `minor`: `0.1.1` → `0.2.0`
 - `major`: `0.2.0` → `1.0.0`
 
-Prerelease tags and tags that are not valid SemVer are ignored. The resulting package version is available to Rust through Cargo's `CARGO_PKG_VERSION` and displayed in the application footer.
+Prerelease tags and tags that are not valid SemVer are ignored. If no stable version tag exists, it uses the current `Cargo.toml` version. The resulting package version is available to Rust through Cargo's `CARGO_PKG_VERSION` and displayed in the application footer.
 
-## Supported download
+## Probe UPS USB responses
 
-GitHub Releases provide `eaton-5l-monitor-vX.Y.Z-windows-x64.exe` and its SHA256 checksum file. This build targets 64-bit Windows 10/11; no local Windows compilation is needed to produce the release.
+Run `eaton-5l-monitor.exe --probe` on Windows with the UPS connected to write the raw responses for the seven read-only Qx queries to the console and `ups-probe.log` next to the executable. No window is opened. Do not send other commands: some Qx commands control the UPS output.

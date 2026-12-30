@@ -1,3 +1,0 @@
-cargo:rustc-check-cfg=cfg(slint_debug_property)
-cargo:rerun-if-changed=widgets
-cargo:rustc-env=SLINT_WIDGETS_LIBRARY=/workspaces/eaton-5l-monitor/target/debug/build/i-slint-compiler/52cf5dbe956b8504/out/included_library.rs
