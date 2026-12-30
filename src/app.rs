@@ -1,6 +1,8 @@
+use crate::energy::{DailyReading, EnergyTracker};
 use crate::ups::parser::Q1Telemetry;
 use crate::ups::usb::{self, ConnectionStatus, PollSnapshot};
 use crate::MainWindow;
+use chrono::{Datelike, Local, NaiveDate};
 use slint::ComponentHandle;
 use std::error::Error;
 use std::fmt::Write as _;
@@ -9,9 +11,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{
     atomic::{AtomicBool, AtomicU32, Ordering},
-    Arc,
+    mpsc, Arc, Mutex,
 };
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const DEFAULT_RATING_WATTS: u32 = 360;
 const DEFAULT_WINDOW_WIDTH: f32 = 380.0;
@@ -35,6 +37,10 @@ fn settings_path() -> io::Result<PathBuf> {
 
 fn ui_settings_path() -> io::Result<PathBuf> {
     Ok(settings_path()?.with_file_name("ui-settings"))
+}
+
+fn energy_path() -> io::Result<PathBuf> {
+    Ok(settings_path()?.with_file_name("daily-kwh"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -179,7 +185,7 @@ fn save_rating(path: &Path, rating: u32) -> io::Result<()> {
 }
 
 fn chart_paths(values: &[f32], minimum: f32, maximum: f32) -> (String, String) {
-    if values.is_empty() || maximum <= minimum {
+    if values.is_empty() || maximum <= minimum || !values.iter().any(|value| value.is_finite()) {
         return (String::new(), String::new());
     }
 
@@ -195,21 +201,143 @@ fn chart_paths(values: &[f32], minimum: f32, maximum: f32) -> (String, String) {
         let normalized = ((value - minimum) / (maximum - minimum)).clamp(0.0, 1.0);
         (x, (1.0 - normalized) * 100.0)
     };
-
-    let (first_x, first_y) = point(0, values[0]);
+    let Some((first_index, first_value)) = values
+        .iter()
+        .copied()
+        .enumerate()
+        .find(|(_, value)| value.is_finite())
+    else {
+        return (String::new(), String::new());
+    };
+    let (first_x, first_y) = point(first_index, first_value);
     write!(&mut line, "M {first_x:.2} {first_y:.2}")
         .expect("writing chart coordinates to a String cannot fail");
-    write!(&mut fill, "M 0 100 L {first_x:.2} {first_y:.2}")
+    if first_index == 0 {
+        fill.push_str("M 0 100");
+    } else {
+        write!(&mut fill, "M 0 100 L {first_x:.2} 100")
+            .expect("writing chart coordinates to a String cannot fail");
+    }
+    write!(&mut fill, " L {first_x:.2} {first_y:.2}")
         .expect("writing chart coordinates to a String cannot fail");
-    for (index, value) in values.iter().copied().enumerate().skip(1) {
+    for (index, value) in values.iter().copied().enumerate().skip(first_index + 1) {
+        if !value.is_finite() {
+            continue;
+        }
         let (x, y) = point(index, value);
         write!(&mut line, " L {x:.2} {y:.2}")
             .expect("writing chart coordinates to a String cannot fail");
         write!(&mut fill, " L {x:.2} {y:.2}")
             .expect("writing chart coordinates to a String cannot fail");
     }
-    fill.push_str(" L 100 100 Z");
+    let last_x = values
+        .iter()
+        .copied()
+        .enumerate()
+        .rev()
+        .find(|(_, value)| value.is_finite())
+        .map(|(index, _)| point(index, 0.0).0)
+        .expect("there is a finite chart value");
+    if last_x >= 100.0 {
+        fill.push_str(" L 100 100 Z");
+    } else {
+        write!(&mut fill, " L {last_x:.2} 100 Z")
+            .expect("writing chart coordinates to a String cannot fail");
+    }
     (line, fill)
+}
+
+fn weekday_label(date: NaiveDate) -> &'static str {
+    match date.weekday().number_from_monday() {
+        1 => "S",
+        2 => "S",
+        3 => "R",
+        4 => "K",
+        5 => "J",
+        6 => "S",
+        7 => "M",
+        _ => unreachable!("weekday numbers are between one and seven"),
+    }
+}
+
+fn set_kwh_bar(window: &MainWindow, index: usize, height: f32, label: &str) {
+    match index {
+        0 => {
+            window.set_kwh_bar_0(height);
+            window.set_kwh_label_0(label.into());
+        }
+        1 => {
+            window.set_kwh_bar_1(height);
+            window.set_kwh_label_1(label.into());
+        }
+        2 => {
+            window.set_kwh_bar_2(height);
+            window.set_kwh_label_2(label.into());
+        }
+        3 => {
+            window.set_kwh_bar_3(height);
+            window.set_kwh_label_3(label.into());
+        }
+        4 => {
+            window.set_kwh_bar_4(height);
+            window.set_kwh_label_4(label.into());
+        }
+        5 => {
+            window.set_kwh_bar_5(height);
+            window.set_kwh_label_5(label.into());
+        }
+        6 => {
+            window.set_kwh_bar_6(height);
+            window.set_kwh_label_6(label.into());
+        }
+        _ => unreachable!("the weekly chart contains seven bars"),
+    }
+}
+
+fn set_kwh_card(window: &MainWindow, readings: &[DailyReading], today: NaiveDate) {
+    let max_value = readings
+        .iter()
+        .filter_map(|reading| reading.kwh)
+        .fold(0.0_f64, f64::max);
+    for (index, reading) in readings.iter().enumerate() {
+        let height = reading
+            .kwh
+            .map(|value| {
+                if max_value > 0.0 {
+                    (value / max_value) as f32
+                } else {
+                    0.0
+                }
+            })
+            .unwrap_or(0.0);
+        set_kwh_bar(
+            window,
+            index,
+            height.clamp(0.0, 1.0),
+            weekday_label(reading.date),
+        );
+    }
+
+    match readings
+        .iter()
+        .find(|reading| reading.date == today)
+        .and_then(|reading| reading.kwh)
+    {
+        Some(value) => {
+            window.set_kwh_total(format!("{value:.2}").into());
+            window.set_kwh_today_label("hari ini".into());
+        }
+        None => {
+            window.set_kwh_total("".into());
+            window.set_kwh_today_label("Tidak ada data".into());
+        }
+    }
+}
+
+#[derive(Default)]
+struct ChartData {
+    load: Vec<f32>,
+    battery: Vec<f32>,
 }
 
 fn operating_mode(telemetry: &Q1Telemetry) -> &'static str {
@@ -235,12 +363,6 @@ fn clear_telemetry(window: &MainWindow) {
 }
 
 fn update_window(window: &MainWindow, snapshot: PollSnapshot, rating_watts: u32) {
-    if snapshot.status == ConnectionStatus::Disconnected
-        && window.get_connection_status().as_str() == "Disconnected"
-    {
-        return;
-    }
-
     let (status, status_color) = match snapshot.status {
         ConnectionStatus::Disconnected => {
             ("Disconnected", slint::Color::from_rgb_u8(133, 133, 133))
@@ -250,8 +372,13 @@ fn update_window(window: &MainWindow, snapshot: PollSnapshot, rating_watts: u32)
     };
     window.set_connection_status(status.into());
     window.set_connection_color(status_color);
+    window.set_beeper_connected(snapshot.status == ConnectionStatus::Connected);
+    window.set_beeper_enabled(snapshot.beeper_enabled.unwrap_or(false));
+    if let Some(message) = snapshot.beeper_message {
+        window.set_beeper_message(message.into());
+    }
 
-    if let Some(telemetry) = snapshot.telemetry {
+    if let Some(telemetry) = snapshot.telemetry.as_ref() {
         window.set_operating_mode(operating_mode(&telemetry).into());
         window.set_input_voltage(format!("{:.1} V", telemetry.input_voltage).into());
         window.set_output_voltage(format!("{:.1} V", telemetry.output_voltage).into());
@@ -294,6 +421,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let config_file = settings_path()?;
     let initial_rating = load_rating(&config_file)?;
     let ui_config_file = ui_settings_path()?;
+    let energy_file = energy_path()?;
+    let initial_energy = EnergyTracker::load(&energy_file)?;
     let initial_ui_settings = load_ui_settings(&ui_config_file)?;
     let window = MainWindow::new()?;
     window.set_font_scale(initial_ui_settings.font_scale);
@@ -303,6 +432,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     ));
     window.set_app_version(env!("CARGO_PKG_VERSION").into());
     window.set_rating_input(initial_rating.to_string().into());
+    set_kwh_card(
+        &window,
+        &initial_energy.last_seven_days(Local::now().date_naive()),
+        Local::now().date_naive(),
+    );
 
     let last_saved_size = std::rc::Rc::new(std::cell::Cell::new((
         initial_ui_settings.width,
@@ -387,21 +521,166 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     });
 
+    let energy_tracker = Arc::new(Mutex::new(initial_energy));
+    let chart_data = Arc::new(Mutex::new(ChartData::default()));
+    let weak_window = window.as_weak();
+    let callback_energy = Arc::clone(&energy_tracker);
+    window.on_kwh_chart_hover(move |fraction| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if fraction < 0.0 {
+            window.set_kwh_hover_index(-1);
+            return;
+        }
+        let now = Local::now().date_naive();
+        let readings = callback_energy
+            .lock()
+            .expect("energy tracker mutex poisoned")
+            .last_seven_days(now);
+        let index = ((fraction.clamp(0.0, 1.0) * readings.len() as f32).floor() as usize)
+            .min(readings.len() - 1);
+        let reading = &readings[index];
+        window.set_kwh_hover_index(index as i32);
+        window.set_kwh_tooltip_date(reading.date.format("%Y-%m-%d").to_string().into());
+        window.set_kwh_tooltip_value(
+            reading
+                .kwh
+                .map(|value| format!("~{value:.2} kWh"))
+                .unwrap_or_else(|| "Tidak ada data".to_owned())
+                .into(),
+        );
+    });
+
+    let weak_window = window.as_weak();
+    let callback_charts = Arc::clone(&chart_data);
+    let callback_rating = Arc::clone(&current_rating);
+    window.on_load_chart_hover(move |fraction| {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if fraction < 0.0 {
+            window.set_load_chart_hover_index(-1);
+            return;
+        }
+        let charts = callback_charts.lock().expect("chart data mutex poisoned");
+        let Some(last_index) = charts.load.len().checked_sub(1) else {
+            return;
+        };
+        let index = (fraction.clamp(0.0, 1.0) * last_index as f32).round() as usize;
+        let load = charts.load[index];
+        let battery = charts
+            .battery
+            .get(index)
+            .copied()
+            .filter(|value| value.is_finite());
+        let rating = callback_rating.load(Ordering::Relaxed);
+        window.set_load_chart_hover_index(index as i32);
+        window.set_load_chart_hover_x(if last_index == 0 {
+            0.0
+        } else {
+            index as f32 / last_index as f32
+        });
+        window.set_load_chart_hover_y((100.0 - load).clamp(0.0, 100.0) / 100.0);
+        window.set_battery_chart_hover_y(
+            battery
+                .map(|value| (100.0 - value).clamp(0.0, 100.0) / 100.0)
+                .unwrap_or(-1.0),
+        );
+        window.set_load_tooltip_watts(format!("~{:.0} W", load * rating as f32 / 100.0).into());
+        window.set_battery_tooltip_percent(
+            battery
+                .map(|value| format!("~{value:.0}%"))
+                .unwrap_or_else(|| "~--%".to_owned())
+                .into(),
+        );
+    });
+
+    let (beeper_sender, beeper_receiver) = mpsc::channel();
+    let beeper_pending = Arc::new(AtomicBool::new(false));
+    let callback_pending = Arc::clone(&beeper_pending);
+    let weak_window = window.as_weak();
+    window.on_toggle_beeper(move || {
+        let Some(window) = weak_window.upgrade() else {
+            return;
+        };
+        if !window.get_beeper_connected()
+            || callback_pending
+                .compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed)
+                .is_err()
+        {
+            return;
+        }
+        window.set_beeper_pending(true);
+        window.set_beeper_message("".into());
+        if beeper_sender.send(()).is_err() {
+            callback_pending.store(false, Ordering::Relaxed);
+            window.set_beeper_pending(false);
+            window.set_beeper_message("Gagal mengirim perintah beep".into());
+        }
+    });
+
     let stop = Arc::new(AtomicBool::new(false));
     let callback_stop = Arc::clone(&stop);
     let weak_window = window.as_weak();
     let poll_rating = Arc::clone(&current_rating);
-    let worker = usb::start_polling(callback_stop, move |snapshot| {
-        let weak_window = weak_window.clone();
-        let poll_rating = Arc::clone(&poll_rating);
-        if let Err(error) = slint::invoke_from_event_loop(move || {
-            if let Some(window) = weak_window.upgrade() {
-                update_window(&window, snapshot, poll_rating.load(Ordering::Relaxed));
+    let poll_energy = Arc::clone(&energy_tracker);
+    let poll_charts = Arc::clone(&chart_data);
+    let poll_pending = Arc::clone(&beeper_pending);
+    let worker = usb::start_polling(
+        callback_stop,
+        beeper_receiver,
+        Arc::clone(&beeper_pending),
+        move |snapshot| {
+            let weak_window = weak_window.clone();
+            let poll_rating = Arc::clone(&poll_rating);
+            let poll_energy = Arc::clone(&poll_energy);
+            let poll_charts = Arc::clone(&poll_charts);
+            let poll_pending = Arc::clone(&poll_pending);
+            if let Err(error) = slint::invoke_from_event_loop(move || {
+                if let Some(window) = weak_window.upgrade() {
+                    let rating = poll_rating.load(Ordering::Relaxed);
+                    let now = Local::now();
+                    {
+                        let mut tracker =
+                            poll_energy.lock().expect("energy tracker mutex poisoned");
+                        let sampled_at = snapshot.sampled_at.unwrap_or_else(|| now.naive_local());
+                        let sampled_instant = snapshot.sampled_instant.unwrap_or_else(Instant::now);
+                        let has_sample_time =
+                            snapshot.sampled_at.is_some() && snapshot.sampled_instant.is_some();
+                        tracker.record(
+                            snapshot.status == ConnectionStatus::Connected && has_sample_time,
+                            if has_sample_time {
+                                snapshot
+                                    .telemetry
+                                    .as_ref()
+                                    .map(|telemetry| telemetry.load_percent)
+                            } else {
+                                None
+                            },
+                            rating,
+                            sampled_at,
+                            sampled_instant,
+                        );
+                        set_kwh_card(
+                            &window,
+                            &tracker.last_seven_days(now.date_naive()),
+                            now.date_naive(),
+                        );
+                    }
+                    {
+                        let mut charts = poll_charts.lock().expect("chart data mutex poisoned");
+                        charts.load.clone_from(&snapshot.load_history);
+                        charts.battery.clone_from(&snapshot.battery_history);
+                    }
+                    window.set_beeper_pending(poll_pending.load(Ordering::Relaxed));
+                    update_window(&window, snapshot, rating);
+                }
+            }) {
+                eprintln!("Could not update UPS UI: {error}");
             }
-        }) {
-            eprintln!("Could not update UPS UI: {error}");
-        }
-    });
+        },
+    );
 
     let callback_saved_size = std::rc::Rc::clone(&last_saved_size);
     let callback_ui_config = ui_config_file.clone();
@@ -427,11 +706,36 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         },
     );
 
+    let callback_energy = Arc::clone(&energy_tracker);
+    let callback_energy_file = energy_file.clone();
+    let weak_window = window.as_weak();
+    let energy_timer = slint::Timer::default();
+    energy_timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_secs(30),
+        move || {
+            let now = Local::now().date_naive();
+            let tracker = callback_energy
+                .lock()
+                .expect("energy tracker mutex poisoned");
+            if let Err(error) = tracker.save(&callback_energy_file) {
+                eprintln!("Could not save daily energy: {error}");
+            }
+            if let Some(window) = weak_window.upgrade() {
+                set_kwh_card(&window, &tracker.last_seven_days(now), now);
+            }
+        },
+    );
+
     let result = window.run();
     stop.store(true, Ordering::Relaxed);
     if worker.join().is_err() {
         return Err(io::Error::other("UPS polling thread panicked").into());
     }
+    energy_tracker
+        .lock()
+        .expect("energy tracker mutex poisoned")
+        .save(&energy_file)?;
     result?;
     save_ui_settings(&ui_config_file, settings_for_window(&window))?;
     Ok(())

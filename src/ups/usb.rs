@@ -5,13 +5,14 @@
 // PID: 0x5161
 
 use crate::ups::parser::Q1Telemetry;
+use chrono::NaiveDateTime;
 #[cfg(not(windows))]
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(not(windows))]
+use std::sync::{mpsc::Receiver, Arc};
 #[cfg(not(windows))]
 use std::thread::JoinHandle;
+use std::time::Instant;
 
 #[cfg(windows)]
 const VENDOR_ID: u16 = 0x0665;
@@ -42,6 +43,10 @@ pub struct PollSnapshot {
     pub status: ConnectionStatus,
     pub telemetry: Option<Q1Telemetry>,
     pub battery_percent: Option<f32>,
+    pub beeper_enabled: Option<bool>,
+    pub beeper_message: Option<String>,
+    pub sampled_at: Option<NaiveDateTime>,
+    pub sampled_instant: Option<Instant>,
     pub input_history: Vec<f32>,
     pub output_history: Vec<f32>,
     pub frequency_history: Vec<f32>,
@@ -54,16 +59,17 @@ pub struct PollSnapshot {
 mod windows {
     use super::{decode_hid_report, ConnectionStatus, PollSnapshot, PRODUCT_ID, VENDOR_ID};
     use crate::ups::parser::{estimated_battery_percent, parse_q1, parse_ratings, Q1Telemetry};
-    use crate::ups::protocol::{PROBE_COMMANDS, RATINGS_QUERY, TELEMETRY_QUERY};
+    use crate::ups::protocol::{
+        BEEPER_TOGGLE_COMMAND, PROBE_COMMANDS, RATINGS_QUERY, TELEMETRY_QUERY,
+    };
     use hidapi::{HidApi, HidDevice};
     use std::collections::VecDeque;
     use std::error::Error;
     use std::fs::File;
     use std::io::{self, Write};
-    use std::sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    };
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::Receiver;
+    use std::sync::Arc;
     use std::thread::{self, JoinHandle};
     use std::time::Duration;
     use std::time::Instant;
@@ -105,9 +111,7 @@ mod windows {
             Self::push(&mut self.frequency, telemetry.frequency_hz);
             Self::push(&mut self.temperature, telemetry.battery_temperature_c);
             Self::push(&mut self.load, telemetry.load_percent);
-            if let Some(percent) = battery_percent {
-                Self::push(&mut self.battery, percent);
-            }
+            Self::push(&mut self.battery, battery_percent.unwrap_or(f32::NAN));
         }
 
         fn snapshot(
@@ -118,8 +122,12 @@ mod windows {
         ) -> PollSnapshot {
             PollSnapshot {
                 status,
+                beeper_enabled: telemetry.as_ref().map(|value| value.beeper_enabled),
                 telemetry,
                 battery_percent,
+                beeper_message: None,
+                sampled_at: None,
+                sampled_instant: None,
                 input_history: self.input.iter().copied().collect(),
                 output_history: self.output.iter().copied().collect(),
                 frequency_history: self.frequency.iter().copied().collect(),
@@ -181,9 +189,7 @@ mod windows {
         Ok(())
     }
 
-    fn exchange(device: &HidDevice, command: &str) -> Result<Reply, Box<dyn Error>> {
-        flush_stale_reports(device)?;
-
+    fn write_command(device: &HidDevice, command: &str) -> Result<(), Box<dyn Error>> {
         let mut command_bytes = command.as_bytes().to_vec();
         command_bytes.push(b'\r');
         for chunk in command_bytes.chunks(REPORT_DATA_LEN) {
@@ -198,6 +204,19 @@ mod windows {
                 .into());
             }
         }
+        Ok(())
+    }
+
+    fn exchange_query(device: &HidDevice, command: &str) -> Result<Reply, Box<dyn Error>> {
+        if !PROBE_COMMANDS.contains(&command) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("command {command:?} is not an allowed read-only query"),
+            )
+            .into());
+        }
+        flush_stale_reports(device)?;
+        write_command(device, command)?;
 
         let mut bytes = Vec::with_capacity(MAX_REPLY_LEN);
         while bytes.len() < MAX_REPLY_LEN {
@@ -226,14 +245,23 @@ mod windows {
         .into())
     }
 
+    fn toggle_beeper(device: &HidDevice) -> Result<(), Box<dyn Error>> {
+        flush_stale_reports(device)?;
+        write_command(device, BEEPER_TOGGLE_COMMAND)
+    }
+
     fn open_device() -> Result<(HidApi, HidDevice), Box<dyn Error>> {
         let api = HidApi::new()?;
         let device = api.open(VENDOR_ID, PRODUCT_ID)?;
         Ok((api, device))
     }
 
-    fn poll_loop<F>(stop: Arc<AtomicBool>, on_update: F)
-    where
+    fn poll_loop<F>(
+        stop: Arc<AtomicBool>,
+        beeper_requests: Receiver<()>,
+        beeper_pending: Arc<AtomicBool>,
+        on_update: F,
+    ) where
         F: Fn(PollSnapshot) + Send + 'static,
     {
         let mut connection: Option<(HidApi, HidDevice)> = None;
@@ -244,6 +272,10 @@ mod windows {
 
         while !stop.load(Ordering::Relaxed) {
             if connection.is_none() {
+                if beeper_requests.try_recv().is_ok() {
+                    beeper_pending.store(false, Ordering::Relaxed);
+                    on_update(history.snapshot(ConnectionStatus::Disconnected, None, None));
+                }
                 match open_device() {
                     Ok(opened) => {
                         connection = Some(opened);
@@ -265,7 +297,7 @@ mod windows {
             let device = &connection.as_ref().expect("connected device").1;
             if !ratings_queried {
                 ratings_queried = true;
-                match exchange(device, RATINGS_QUERY) {
+                match exchange_query(device, RATINGS_QUERY) {
                     Ok(reply) => match parse_ratings(&reply.bytes) {
                         Ok(ratings) => battery_nominal = Some(ratings.nominal_battery_voltage),
                         Err(error) => eprintln!("UPS ratings response is invalid: {error}"),
@@ -284,19 +316,73 @@ mod windows {
                 }
             }
 
-            match exchange(device, TELEMETRY_QUERY) {
+            match exchange_query(device, TELEMETRY_QUERY) {
                 Ok(reply) => match parse_q1(&reply.bytes) {
                     Ok(telemetry) => {
+                        let previous_beeper_state = telemetry.beeper_enabled;
                         let battery_percent = battery_nominal.and_then(|nominal| {
                             estimated_battery_percent(telemetry.battery_voltage, nominal)
                         });
                         history.add(&telemetry, battery_percent);
                         last_status = Some(ConnectionStatus::Connected);
-                        on_update(history.snapshot(
+                        let mut snapshot = history.snapshot(
                             ConnectionStatus::Connected,
-                            Some(telemetry),
+                            Some(telemetry.clone()),
                             battery_percent,
-                        ));
+                        );
+                        snapshot.sampled_at = Some(chrono::Local::now().naive_local());
+                        snapshot.sampled_instant = Some(Instant::now());
+                        on_update(snapshot);
+
+                        if beeper_requests.try_recv().is_ok() {
+                            let toggle_result = toggle_beeper(device)
+                                .and_then(|()| exchange_query(device, TELEMETRY_QUERY))
+                                .and_then(|reply| {
+                                    parse_q1(&reply.bytes)
+                                        .map_err(|error| -> Box<dyn Error> { Box::new(error) })
+                                });
+                            beeper_pending.store(false, Ordering::Relaxed);
+                            match toggle_result {
+                                Ok(updated) => {
+                                    let message = if updated.beeper_enabled == previous_beeper_state
+                                    {
+                                        Some("UPS tidak merespons perintah beep".to_owned())
+                                    } else {
+                                        None
+                                    };
+                                    let battery_percent = battery_nominal.and_then(|nominal| {
+                                        estimated_battery_percent(updated.battery_voltage, nominal)
+                                    });
+                                    history.add(&updated, battery_percent);
+                                    let mut snapshot = history.snapshot(
+                                        ConnectionStatus::Connected,
+                                        Some(updated),
+                                        battery_percent,
+                                    );
+                                    snapshot.beeper_message = message;
+                                    snapshot.sampled_at = Some(chrono::Local::now().naive_local());
+                                    snapshot.sampled_instant = Some(Instant::now());
+                                    on_update(snapshot);
+                                }
+                                Err(error) => {
+                                    eprintln!("UPS beeper toggle failed: {error}");
+                                    connection = None;
+                                    battery_nominal = None;
+                                    ratings_queried = false;
+                                    let mut snapshot = history.snapshot(
+                                        ConnectionStatus::Disconnected,
+                                        None,
+                                        None,
+                                    );
+                                    snapshot.beeper_message =
+                                        Some(format!("Gagal mengirim perintah beep: {error}"));
+                                    on_update(snapshot);
+                                    last_status = Some(ConnectionStatus::Disconnected);
+                                    thread::sleep(Duration::from_secs(2));
+                                    continue;
+                                }
+                            }
+                        }
                     }
                     Err(error) => {
                         eprintln!("UPS Q1 response is invalid: {error}");
@@ -322,11 +408,16 @@ mod windows {
         }
     }
 
-    pub fn start_polling<F>(stop: Arc<AtomicBool>, on_update: F) -> JoinHandle<()>
+    pub fn start_polling<F>(
+        stop: Arc<AtomicBool>,
+        beeper_requests: Receiver<()>,
+        beeper_pending: Arc<AtomicBool>,
+        on_update: F,
+    ) -> JoinHandle<()>
     where
         F: Fn(PollSnapshot) + Send + 'static,
     {
-        thread::spawn(move || poll_loop(stop, on_update))
+        thread::spawn(move || poll_loop(stop, beeper_requests, beeper_pending, on_update))
     }
 
     pub fn probe() -> Result<(), Box<dyn Error>> {
@@ -361,7 +452,7 @@ mod windows {
 
         for command in PROBE_COMMANDS {
             log_line(&mut log, &format!("{command}:"))?;
-            match exchange(&device, command) {
+            match exchange_query(&device, command) {
                 Ok(reply) => {
                     log_line(
                         &mut log,
@@ -398,7 +489,12 @@ pub fn probe() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[cfg(not(windows))]
-pub fn start_polling<F>(stop: Arc<AtomicBool>, on_update: F) -> JoinHandle<()>
+pub fn start_polling<F>(
+    stop: Arc<AtomicBool>,
+    _beeper_requests: Receiver<()>,
+    _beeper_pending: Arc<AtomicBool>,
+    on_update: F,
+) -> JoinHandle<()>
 where
     F: Fn(PollSnapshot) + Send + 'static,
 {
@@ -408,6 +504,10 @@ where
                 status: ConnectionStatus::Disconnected,
                 telemetry: None,
                 battery_percent: None,
+                beeper_enabled: None,
+                beeper_message: None,
+                sampled_at: None,
+                sampled_instant: None,
                 input_history: Vec::new(),
                 output_history: Vec::new(),
                 frequency_history: Vec::new(),

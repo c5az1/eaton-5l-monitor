@@ -14,6 +14,7 @@ pub struct Q1Telemetry {
     pub utility_failed: bool,
     pub voltage_regulation_active: bool,
     pub ups_failed: bool,
+    pub beeper_enabled: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +107,7 @@ pub fn parse_q1(reply: &[u8]) -> Result<Q1Telemetry, ParseError> {
         utility_failed: status[0] == b'1',
         voltage_regulation_active: status[2] == b'1',
         ups_failed: status[3] == b'1',
+        beeper_enabled: status[7] == b'1',
     })
 }
 
@@ -166,6 +168,16 @@ mod tests {
         assert!(!telemetry.utility_failed);
         assert!(telemetry.voltage_regulation_active);
         assert!(!telemetry.ups_failed);
+        assert!(!telemetry.beeper_enabled);
+    }
+
+    #[test]
+    fn reads_beeper_state_from_the_rightmost_q1_status_bit() {
+        let enabled = parse_q1(b"(199.4 199.4 235.3 019 50.3 13.3 25.0 00101001\r").unwrap();
+        let disabled = parse_q1(b"(199.4 199.4 235.3 019 50.3 13.3 25.0 10101000\r").unwrap();
+
+        assert!(enabled.beeper_enabled);
+        assert!(!disabled.beeper_enabled);
     }
 
     #[test]

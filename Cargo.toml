@@ -6,6 +6,7 @@ build = "build.rs"
 description = "Compact Eaton 5L UPS monitor"
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 slint = "1.19.1"
 
 [target.'cfg(windows)'.dependencies]
