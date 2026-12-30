@@ -1,1 +1,27 @@
-/target
+# Hasil kompilasi Rust & Cargo (paling sering bikin repo membengkak ratusan MB)
+/target/
+**/*.rs.bk
+*.pdb
+
+# File log dan output sementara aplikasi
+*.log
+ups-probe.log
+
+# File biner & arsip rilis lokal
+*.exe
+*.dll
+*.zip
+*.tar.gz
+*.sha256
+
+# File sistem operasi (Windows & Linux)
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Folder konfigurasi editor / IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
