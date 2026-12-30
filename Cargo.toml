@@ -3,6 +3,7 @@ name = "eaton-5l-monitor"
 version = "0.1.0"
 edition = "2021"
 build = "build.rs"
+description = "Compact Eaton 5L UPS monitor"
 
 [dependencies]
 slint = "1.19.1"
@@ -12,6 +13,7 @@ hidapi = { version = "2.6.4", default-features = false, features = ["windows-nat
 
 [build-dependencies]
 slint-build = "1.19.1"
+winresource = "0.1.34"
 
 [profile.release]
 opt-level = 3

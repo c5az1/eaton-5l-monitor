@@ -8,6 +8,7 @@ component HistoryCard inherits Rectangle {
     in property <string> axis-label;
     in property <string> chart-line;
     in property <string> chart-fill;
+    in property <float> fs: 1;
 
     background: #2b2b2b;
     border-color: #3e3e3e;
@@ -15,22 +16,22 @@ component HistoryCard inherits Rectangle {
     border-radius: 5px;
 
     VerticalLayout {
-        padding: 6px;
-        spacing: 2px;
+        padding: 6px * root.fs;
+        spacing: 2px * root.fs;
 
         HorizontalLayout {
-            height: 14px;
+            height: 14px * root.fs;
             Text {
                 text: root.label;
                 color: #c9c9c9;
-                font-size: 8px;
+                font-size: 8px * root.fs;
                 vertical-alignment: center;
             }
             Rectangle { horizontal-stretch: 1; background: transparent; }
             Text {
                 text: root.value;
                 color: root.value-color;
-                font-size: 11px;
+                font-size: 11px * root.fs;
                 font-weight: 700;
                 vertical-alignment: center;
             }
@@ -38,12 +39,12 @@ component HistoryCard inherits Rectangle {
 
         HorizontalLayout {
             vertical-stretch: 1;
-            spacing: 2px;
+            spacing: 2px * root.fs;
             Text {
                 text: root.axis-label;
-                width: 14px;
+                width: 14px * root.fs;
                 color: #777777;
-                font-size: 6px;
+                font-size: 6px * root.fs;
                 vertical-alignment: top;
             }
             Rectangle {
@@ -83,16 +84,37 @@ component HistoryCard inherits Rectangle {
     }
 }
 
+component MenuItem inherits Rectangle {
+    in property <string> label;
+    in property <float> fs: 1;
+    callback clicked;
+
+    height: 26px * root.fs;
+    border-radius: 3px;
+    background: area.has-hover ? #3d3d3d : transparent;
+    Text {
+        x: 8px * root.fs;
+        text: root.label;
+        color: #f2f2f2;
+        font-size: 10px * root.fs;
+        vertical-alignment: center;
+    }
+    area := TouchArea { clicked => { root.clicked(); } }
+}
+
 export component MainWindow inherits Window {
     title: "eaton 5L";
+    icon: @image-url("../assets/eaton-icon.svg");
     no-frame: true;
-    width: 380px;
-    height: 306px;
+    forward-focus: keyboard-scope;
+    min-width: 380px * root.font-scale;
+    min-height: 306px * root.font-scale;
     preferred-width: 380px;
     preferred-height: 306px;
     background: #202020;
     default-font-family: "JetBrains Mono";
 
+    in-out property <float> font-scale: 1;
     in-out property <string> app-version: "";
     in-out property <string> connection-status: "Disconnected";
     in-out property <color> connection-color: #858585;
@@ -118,13 +140,38 @@ export component MainWindow inherits Window {
     in-out property <string> rating-input: "360";
     in-out property <string> settings-error: "";
     in-out property <bool> settings-open: false;
+    in-out property <bool> menu-open: false;
+    in-out property <length> menu-x: 0px;
+    in-out property <length> menu-y: 0px;
     callback save-rating(string);
+    callback resize-by(length, length);
+    callback zoom(int);
 
-    ContextMenuArea {
-        Menu {
-            MenuItem {
-                title: "Keluar";
-                activated => { root.close(); }
+    keyboard-scope := FocusScope {
+        width: 100%;
+        height: 100%;
+
+        TouchArea {
+            width: 100%;
+            height: 100%;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.up && e.button == PointerEventButton.right {
+                    root.settings-open = false;
+                    root.menu-x = max(0px, min(self.mouse-x, root.width - 136px * root.font-scale));
+                    root.menu-y = max(0px, min(self.mouse-y, root.height - 36px * root.font-scale));
+                    root.menu-open = true;
+                }
+            }
+            scroll-event(e) => {
+                if e.modifiers.control {
+                    if e.delta-y > 0px {
+                        root.zoom(1);
+                    } else if e.delta-y < 0px {
+                        root.zoom(-1);
+                    }
+                    return EventResult.accept;
+                }
+                return EventResult.reject;
             }
         }
 
@@ -136,230 +183,336 @@ export component MainWindow inherits Window {
             border-width: 1px;
 
             VerticalLayout {
-                padding: 7px;
-                spacing: 4px;
+            padding: 7px * root.font-scale;
+            spacing: 4px * root.font-scale;
 
-                WindowMoveArea {
-                    height: 16px;
-                    HorizontalLayout {
-                        spacing: 4px;
-                        Text {
-                            text: "eaton 5L";
-                            color: #f2f2f2;
-                            font-size: 11px;
-                            font-weight: 700;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            text: "v" + root.app-version;
-                            color: #999999;
-                            font-size: 8px;
-                            vertical-alignment: center;
-                        }
-                        Rectangle { horizontal-stretch: 1; background: transparent; }
-                        Text {
-                            text: root.connection-status + " · " + root.operating-mode;
-                            color: root.connection-color;
-                            font-size: 7px;
-                            vertical-alignment: center;
-                        }
-                        TouchArea {
-                            width: 17px;
-                            height: 16px;
-                            clicked => {
-                                root.settings-error = "";
-                                root.settings-open = !root.settings-open;
-                            }
-                            Path {
-                                x: 2px;
-                                y: 2px;
-                                width: 13px;
-                                height: 12px;
-                                viewbox-width: 100;
-                                viewbox-height: 100;
-                                commands: "M 12 25 L 88 25 M 12 50 L 88 50 M 12 75 L 88 75";
-                                fill: transparent;
-                                stroke: #aaaaaa;
-                                stroke-width: 10px;
-                            }
-                        }
+            WindowMoveArea {
+                height: 24px * root.font-scale;
+                HorizontalLayout {
+                    spacing: 4px * root.font-scale;
+                    Image {
+                        width: 20px * root.font-scale;
+                        height: 20px * root.font-scale;
+                        source: @image-url("../assets/eaton-icon.svg");
                     }
-                }
-
-                GridLayout {
-                    height: 172px;
-                    spacing: 4px;
-
-                    HistoryCard {
-                        row: 0;
-                        col: 0;
-                        label: "Input";
-                        value: root.input-voltage;
-                        value-color: #4ccc7d;
-                        axis-label: "240";
-                        chart-line: root.input-line;
-                        chart-fill: root.input-fill;
+                    Text {
+                        text: "eaton 5L";
+                        color: #f2f2f2;
+                        font-size: 11px * root.font-scale;
+                        font-weight: 700;
+                        vertical-alignment: center;
                     }
-                    HistoryCard {
-                        row: 0;
-                        col: 1;
-                        label: "Output";
-                        value: root.output-voltage;
-                        value-color: #4ccc7d;
-                        axis-label: "240";
-                        chart-line: root.output-line;
-                        chart-fill: root.output-fill;
+                    Text {
+                        text: "v" + root.app-version;
+                        color: #999999;
+                        font-size: 8px * root.font-scale;
+                        vertical-alignment: center;
                     }
-                    HistoryCard {
-                        row: 1;
-                        col: 0;
-                        label: "Frekuensi";
-                        value: root.frequency;
-                        value-color: #ffffff;
-                        axis-label: "51";
-                        chart-line: root.frequency-line;
-                        chart-fill: root.frequency-fill;
+                    Rectangle { horizontal-stretch: 1; background: transparent; }
+                    Text {
+                        text: root.connection-status + " · " + root.operating-mode;
+                        color: root.connection-color;
+                        font-size: 7px * root.font-scale;
+                        vertical-alignment: center;
+                        overflow: elide;
                     }
-                    HistoryCard {
-                        row: 1;
-                        col: 1;
-                        label: "Suhu baterai";
-                        value: root.battery-temperature;
-                        value-color: #facc52;
-                        axis-label: "50";
-                        chart-line: root.temperature-line;
-                        chart-fill: root.temperature-fill;
-                    }
-                }
-
-                Rectangle {
-                    vertical-stretch: 1;
-                    background: #2b2b2b;
-                    border-color: #3e3e3e;
-                    border-width: 1px;
-                    border-radius: 5px;
-
-                    VerticalLayout {
-                        padding: 6px;
-                        spacing: 2px;
-                        HorizontalLayout {
-                            height: 13px;
-                            spacing: 6px;
-                            Text { text: "Beban"; color: #c9c9c9; font-size: 8px; vertical-alignment: center; }
-                            Text { text: root.load-display; color: #ed5959; font-size: 10px; font-weight: 700; vertical-alignment: center; }
-                            Rectangle { horizontal-stretch: 1; background: transparent; }
-                            Text { text: "Baterai"; color: #c9c9c9; font-size: 8px; vertical-alignment: center; }
-                            Text { text: root.battery-display; color: #4ccc7d; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+                    TouchArea {
+                        width: 28px * root.font-scale;
+                        height: 26px * root.font-scale;
+                        clicked => {
+                            root.settings-error = "";
+                            root.menu-open = false;
+                            root.settings-open = !root.settings-open;
                         }
-                        HorizontalLayout {
-                            vertical-stretch: 1;
-                            spacing: 3px;
-                            VerticalLayout {
-                                width: 17px;
-                                Text { text: "100"; color: #777777; font-size: 6px; vertical-alignment: top; }
-                                Rectangle { vertical-stretch: 1; background: transparent; }
-                                Text { text: "50"; color: #777777; font-size: 6px; vertical-alignment: center; }
-                                Rectangle { vertical-stretch: 1; background: transparent; }
-                                Text { text: "0"; color: #777777; font-size: 6px; vertical-alignment: bottom; }
-                            }
-                            Rectangle {
-                                vertical-stretch: 1;
-                                background: #262626;
-                                clip: true;
-                                Rectangle { y: parent.height / 2; height: 1px; width: 100%; background: #3e3e3e; }
-                                Path {
-                                    width: 100%;
-                                    height: 100%;
-                                    fit: fill;
-                                    viewbox-width: 100;
-                                    viewbox-height: 100;
-                                    commands: root.battery-fill;
-                                    fill: #4ccc7d;
-                                    opacity: 0.18;
-                                }
-                                Path {
-                                    width: 100%;
-                                    height: 100%;
-                                    fit: fill;
-                                    viewbox-width: 100;
-                                    viewbox-height: 100;
-                                    commands: root.load-fill;
-                                    fill: #ed5959;
-                                    opacity: 0.12;
-                                }
-                                Path {
-                                    width: 100%;
-                                    height: 100%;
-                                    fit: fill;
-                                    viewbox-width: 100;
-                                    viewbox-height: 100;
-                                    commands: root.battery-line;
-                                    fill: transparent;
-                                    stroke: #4ccc7d;
-                                    stroke-width: 1px;
-                                }
-                                Path {
-                                    width: 100%;
-                                    height: 100%;
-                                    fit: fill;
-                                    viewbox-width: 100;
-                                    viewbox-height: 100;
-                                    commands: root.load-line;
-                                    fill: transparent;
-                                    stroke: #ed5959;
-                                    stroke-width: 1px;
-                                }
-                            }
+                        Image {
+                            x: 4px * root.font-scale;
+                            y: 4px * root.font-scale;
+                            width: 20px * root.font-scale;
+                            height: 20px * root.font-scale;
+                            source: @image-url("../assets/gear.svg");
                         }
                     }
                 }
             }
 
-            if root.settings-open: Rectangle {
-                x: parent.width - self.width - 8px;
-                y: 25px;
-                width: 154px;
-                height: 70px;
-                z: 2;
+            GridLayout {
+                height: 172px * root.font-scale;
+                spacing: 4px * root.font-scale;
+
+                HistoryCard {
+                    row: 0;
+                    col: 0;
+                    fs: root.font-scale;
+                    label: "Input";
+                    value: root.input-voltage;
+                    value-color: #4ccc7d;
+                    axis-label: "240";
+                    chart-line: root.input-line;
+                    chart-fill: root.input-fill;
+                }
+                HistoryCard {
+                    row: 0;
+                    col: 1;
+                    fs: root.font-scale;
+                    label: "Output";
+                    value: root.output-voltage;
+                    value-color: #4ccc7d;
+                    axis-label: "240";
+                    chart-line: root.output-line;
+                    chart-fill: root.output-fill;
+                }
+                HistoryCard {
+                    row: 1;
+                    col: 0;
+                    fs: root.font-scale;
+                    label: "Frekuensi";
+                    value: root.frequency;
+                    value-color: #ffffff;
+                    axis-label: "51";
+                    chart-line: root.frequency-line;
+                    chart-fill: root.frequency-fill;
+                }
+                HistoryCard {
+                    row: 1;
+                    col: 1;
+                    fs: root.font-scale;
+                    label: "Suhu baterai";
+                    value: root.battery-temperature;
+                    value-color: #facc52;
+                    axis-label: "50";
+                    chart-line: root.temperature-line;
+                    chart-fill: root.temperature-fill;
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
                 background: #2b2b2b;
                 border-color: #3e3e3e;
                 border-width: 1px;
-                border-radius: 4px;
+                border-radius: 5px;
+
                 VerticalLayout {
-                    padding: 6px;
-                    spacing: 4px;
-                    Text { text: "Rating daya (W)"; color: #c9c9c9; font-size: 7px; }
+                    padding: 6px * root.font-scale;
+                    spacing: 2px * root.font-scale;
                     HorizontalLayout {
-                        spacing: 4px;
-                        TextInput {
-                            width: 75px;
-                            height: 20px;
-                            text <=> root.rating-input;
-                            font-family: "JetBrains Mono";
-                            font-size: 8px;
+                        height: 13px * root.font-scale;
+                        spacing: 6px * root.font-scale;
+                        Text { text: "Beban"; color: #c9c9c9; font-size: 8px * root.font-scale; vertical-alignment: center; }
+                        Text { text: root.load-display; color: #ed5959; font-size: 10px * root.font-scale; font-weight: 700; vertical-alignment: center; }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                        Text { text: "Baterai"; color: #c9c9c9; font-size: 8px * root.font-scale; vertical-alignment: center; }
+                        Text { text: root.battery-display; color: #4ccc7d; font-size: 10px * root.font-scale; font-weight: 700; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        spacing: 3px * root.font-scale;
+                        VerticalLayout {
+                            width: 17px * root.font-scale;
+                            Text { text: "100"; color: #777777; font-size: 6px * root.font-scale; vertical-alignment: top; }
+                            Rectangle { vertical-stretch: 1; background: transparent; }
+                            Text { text: "50"; color: #777777; font-size: 6px * root.font-scale; vertical-alignment: center; }
+                            Rectangle { vertical-stretch: 1; background: transparent; }
+                            Text { text: "0"; color: #777777; font-size: 6px * root.font-scale; vertical-alignment: bottom; }
                         }
-                        Text { text: "W"; color: #c9c9c9; font-size: 8px; vertical-alignment: center; }
-                        TouchArea {
-                            horizontal-stretch: 1;
-                            height: 20px;
-                            clicked => { root.save-rating(root.rating-input); }
-                            Rectangle {
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: #262626;
+                            clip: true;
+                            Rectangle { y: parent.height / 2; height: 1px; width: 100%; background: #3e3e3e; }
+                            Path {
                                 width: 100%;
                                 height: 100%;
-                                background: #3e3e3e;
-                                border-radius: 3px;
-                                Text { text: "Simpan"; color: #f2f2f2; font-size: 7px; horizontal-alignment: center; vertical-alignment: center; }
+                                fit: fill;
+                                viewbox-width: 100;
+                                viewbox-height: 100;
+                                commands: root.battery-fill;
+                                fill: #4ccc7d;
+                                opacity: 0.18;
+                            }
+                            Path {
+                                width: 100%;
+                                height: 100%;
+                                fit: fill;
+                                viewbox-width: 100;
+                                viewbox-height: 100;
+                                commands: root.load-fill;
+                                fill: #ed5959;
+                                opacity: 0.12;
+                            }
+                            Path {
+                                width: 100%;
+                                height: 100%;
+                                fit: fill;
+                                viewbox-width: 100;
+                                viewbox-height: 100;
+                                commands: root.battery-line;
+                                fill: transparent;
+                                stroke: #4ccc7d;
+                                stroke-width: 1px;
+                            }
+                            Path {
+                                width: 100%;
+                                height: 100%;
+                                fit: fill;
+                                viewbox-width: 100;
+                                viewbox-height: 100;
+                                commands: root.load-line;
+                                fill: transparent;
+                                stroke: #ed5959;
+                                stroke-width: 1px;
                             }
                         }
                     }
+                }
+            }
+        }
+
+        TouchArea {
+            x: parent.width - 18px * root.font-scale;
+            y: parent.height - 18px * root.font-scale;
+            width: 18px * root.font-scale;
+            height: 18px * root.font-scale;
+            mouse-cursor: MouseCursor.nwse-resize;
+            property <length> last-x;
+            property <length> last-y;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    self.last-x = self.mouse-x;
+                    self.last-y = self.mouse-y;
+                }
+            }
+            moved => {
+                if self.pressed {
+                    root.resize-by(self.mouse-x - self.last-x, self.mouse-y - self.last-y);
+                    self.last-x = self.mouse-x;
+                    self.last-y = self.mouse-y;
+                }
+            }
+            Rectangle {
+                x: 11px * root.font-scale;
+                y: 11px * root.font-scale;
+                width: 2px * root.font-scale;
+                height: 2px * root.font-scale;
+                background: #6a6a6a;
+            }
+            Rectangle {
+                x: 7px * root.font-scale;
+                y: 11px * root.font-scale;
+                width: 2px * root.font-scale;
+                height: 2px * root.font-scale;
+                background: #6a6a6a;
+            }
+            Rectangle {
+                x: 11px * root.font-scale;
+                y: 7px * root.font-scale;
+                width: 2px * root.font-scale;
+                height: 2px * root.font-scale;
+                background: #6a6a6a;
+            }
+        }
+
+        if root.settings-open : Rectangle {
+            x: parent.width - self.width - 8px * root.font-scale;
+            y: 30px * root.font-scale;
+            width: 174px * root.font-scale;
+            height: 82px * root.font-scale;
+            z: 2;
+            background: #2b2b2b;
+            border-color: #3e3e3e;
+            border-width: 1px;
+            border-radius: 4px;
+            VerticalLayout {
+                padding: 6px * root.font-scale;
+                spacing: 4px * root.font-scale;
+                Text {
+                    text: "Rating daya (W)";
+                    color: #c9c9c9;
+                    font-size: 8px * root.font-scale;
+                }
+                HorizontalLayout {
+                    spacing: 4px * root.font-scale;
+                    Rectangle {
+                        width: 76px * root.font-scale;
+                        height: 22px * root.font-scale;
+                        background: #202020;
+                        border-color: #3e3e3e;
+                        border-width: 1px;
+                        TextInput {
+                            x: 4px * root.font-scale;
+                            y: 1px * root.font-scale;
+                            width: parent.width - 8px * root.font-scale;
+                            height: parent.height - 2px * root.font-scale;
+                            text <=> root.rating-input;
+                            font-family: "JetBrains Mono";
+                            font-size: 8px * root.font-scale;
+                            color: #f2f2f2;
+                        }
+                    }
                     Text {
-                        text: root.settings-error;
-                        color: #ed5959;
-                        font-size: 6px;
-                        wrap: word-wrap;
+                        text: "W";
+                        color: #c9c9c9;
+                        font-size: 8px * root.font-scale;
+                        vertical-alignment: center;
+                    }
+                    MenuItem {
+                        horizontal-stretch: 1;
+                        fs: root.font-scale;
+                        label: "Simpan";
+                        clicked => { root.save-rating(root.rating-input); }
+                    }
+                }
+                Text {
+                    text: root.settings-error;
+                    color: #ed5959;
+                    font-size: 6px * root.font-scale;
+                    wrap: word-wrap;
+                    overflow: elide;
+                }
+            }
+        }
+
+        if root.settings-open || root.menu-open : TouchArea {
+            width: 100%;
+            height: 100%;
+            z: 1;
+            clicked => {
+                root.settings-open = false;
+                root.menu-open = false;
+            }
+        }
+
+        if root.menu-open : Rectangle {
+            x: root.menu-x;
+            y: root.menu-y;
+            width: 136px * root.font-scale;
+            height: 36px * root.font-scale;
+            z: 4;
+            background: #2b2b2b;
+            border-width: 1px;
+            border-color: #3e3e3e;
+            border-radius: 4px;
+            VerticalLayout {
+                padding: 4px * root.font-scale;
+                MenuItem {
+                    fs: root.font-scale;
+                    label: "Keluar";
+                    clicked => {
+                        root.menu-open = false;
+                        root.close();
                     }
                 }
             }
+        }
+        }
+
+        key-pressed(event) => {
+            if event.text == Key.Escape && (root.menu-open || root.settings-open) {
+                root.menu-open = false;
+                root.settings-open = false;
+                return accept;
+            }
+            return reject;
         }
     }
 }

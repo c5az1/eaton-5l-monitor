@@ -55,7 +55,7 @@ Prerelease tags and tags that are not valid SemVer are ignored. If no stable ver
 
 The app polls the observed Q1 status response and the F ratings response. It shows input/output voltage, frequency, battery temperature, load, operating mode, and an estimated battery percentage (marked with `~`). The battery percentage is estimated from battery voltage and the nominal battery voltage reported by the UPS. Load watts use a default rating of 360 W. The four history charts and the combined load/battery chart keep the last 60 successful samples; failed readings display `--` and do not add graph points.
 
-Use the gear icon to change the watt rating. The value is stored in the user's configuration directory (`%APPDATA%\eaton-5l-monitor\rating-watts` on Windows). The frameless window can be dragged by its header; right-click and choose **Keluar** to close it. JetBrains Mono is embedded; its OFL license is in [assets/OFL.txt](assets/OFL.txt).
+Use the gear icon to change the watt rating. The rating is stored in the user's configuration directory (`%APPDATA%\eaton-5l-monitor\rating-watts` on Windows), and window size and font scale are stored alongside it in `ui-settings`. Drag the lower-right grip to resize the cards and charts without changing font size; use **Ctrl + scroll** to scale the text and icons. Right-click and choose **Keluar** to close the app. JetBrains Mono is embedded; its OFL license is in [assets/OFL.txt](assets/OFL.txt).
 
 ## Probe UPS USB responses
 

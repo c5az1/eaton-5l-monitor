@@ -11,8 +11,13 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU32, Ordering},
     Arc,
 };
+use std::time::Duration;
 
 const DEFAULT_RATING_WATTS: u32 = 360;
+const DEFAULT_WINDOW_WIDTH: f32 = 380.0;
+const DEFAULT_WINDOW_HEIGHT: f32 = 306.0;
+const MIN_FONT_SCALE: f32 = 0.6;
+const MAX_FONT_SCALE: f32 = 2.4;
 
 fn settings_path() -> io::Result<PathBuf> {
     let base = std::env::var_os("APPDATA")
@@ -26,6 +31,118 @@ fn settings_path() -> io::Result<PathBuf> {
             )
         })?;
     Ok(base.join("eaton-5l-monitor").join("rating-watts"))
+}
+
+fn ui_settings_path() -> io::Result<PathBuf> {
+    Ok(settings_path()?.with_file_name("ui-settings"))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct UiSettings {
+    width: f32,
+    height: f32,
+    font_scale: f32,
+}
+
+impl Default for UiSettings {
+    fn default() -> Self {
+        Self {
+            width: DEFAULT_WINDOW_WIDTH,
+            height: DEFAULT_WINDOW_HEIGHT,
+            font_scale: 1.0,
+        }
+    }
+}
+
+impl UiSettings {
+    fn normalized(self) -> Self {
+        let font_scale = if self.font_scale.is_finite() {
+            self.font_scale.clamp(MIN_FONT_SCALE, MAX_FONT_SCALE)
+        } else {
+            1.0
+        };
+        Self {
+            width: if self.width.is_finite() {
+                self.width.clamp(DEFAULT_WINDOW_WIDTH * font_scale, 4000.0)
+            } else {
+                DEFAULT_WINDOW_WIDTH * font_scale
+            },
+            height: if self.height.is_finite() {
+                self.height
+                    .clamp(DEFAULT_WINDOW_HEIGHT * font_scale, 4000.0)
+            } else {
+                DEFAULT_WINDOW_HEIGHT * font_scale
+            },
+            font_scale,
+        }
+    }
+}
+
+fn load_ui_settings(path: &Path) -> io::Result<UiSettings> {
+    let contents = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(UiSettings::default());
+        }
+        Err(error) => return Err(error),
+    };
+
+    let mut settings = UiSettings::default();
+    for line in contents.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim().parse::<f32>().map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("invalid saved UI setting {key}: {error}"),
+            )
+        })?;
+        match key.trim() {
+            "width" => settings.width = value,
+            "height" => settings.height = value,
+            "font_scale" => settings.font_scale = value,
+            _ => {}
+        }
+    }
+    Ok(settings.normalized())
+}
+
+fn save_ui_settings(path: &Path, settings: UiSettings) -> io::Result<()> {
+    let settings = settings.normalized();
+    let parent = path.parent().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "UI settings path has no parent directory",
+        )
+    })?;
+    fs::create_dir_all(parent)?;
+    fs::write(
+        path,
+        format!(
+            "width={:.0}\nheight={:.0}\nfont_scale={:.1}\n",
+            settings.width, settings.height, settings.font_scale
+        ),
+    )
+}
+
+fn window_size(window: &MainWindow) -> (f32, f32) {
+    let scale_factor = window.window().scale_factor();
+    let size = window.window().size();
+    (
+        size.width as f32 / scale_factor,
+        size.height as f32 / scale_factor,
+    )
+}
+
+fn settings_for_window(window: &MainWindow) -> UiSettings {
+    let (width, height) = window_size(window);
+    UiSettings {
+        width,
+        height,
+        font_scale: window.get_font_scale(),
+    }
+    .normalized()
 }
 
 fn load_rating(path: &Path) -> io::Result<u32> {
@@ -176,9 +293,69 @@ fn update_window(window: &MainWindow, snapshot: PollSnapshot, rating_watts: u32)
 pub fn run() -> Result<(), Box<dyn Error>> {
     let config_file = settings_path()?;
     let initial_rating = load_rating(&config_file)?;
+    let ui_config_file = ui_settings_path()?;
+    let initial_ui_settings = load_ui_settings(&ui_config_file)?;
     let window = MainWindow::new()?;
+    window.set_font_scale(initial_ui_settings.font_scale);
+    window.window().set_size(slint::LogicalSize::new(
+        initial_ui_settings.width,
+        initial_ui_settings.height,
+    ));
     window.set_app_version(env!("CARGO_PKG_VERSION").into());
     window.set_rating_input(initial_rating.to_string().into());
+
+    let last_saved_size = std::rc::Rc::new(std::cell::Cell::new((
+        initial_ui_settings.width,
+        initial_ui_settings.height,
+    )));
+    let weak_window = window.as_weak();
+    window.on_resize_by(move |delta_x, delta_y| {
+        if let Some(window) = weak_window.upgrade() {
+            let scale = window.get_font_scale();
+            let (width, height) = window_size(&window);
+            let new_width = (width + delta_x).max(DEFAULT_WINDOW_WIDTH * scale);
+            let new_height = (height + delta_y).max(DEFAULT_WINDOW_HEIGHT * scale);
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(new_width, new_height));
+        }
+    });
+
+    let callback_saved_size = std::rc::Rc::clone(&last_saved_size);
+    let callback_ui_config = ui_config_file.clone();
+    let weak_window = window.as_weak();
+    window.on_zoom(move |direction| {
+        if let Some(window) = weak_window.upgrade() {
+            let next_scale =
+                ((window.get_font_scale() + direction as f32 * 0.1) * 10.0).round() / 10.0;
+            let next_scale = next_scale.clamp(MIN_FONT_SCALE, MAX_FONT_SCALE);
+            if next_scale == window.get_font_scale() {
+                return;
+            }
+            window.set_font_scale(next_scale);
+            let (width, height) = window_size(&window);
+            let width = width.max(DEFAULT_WINDOW_WIDTH * next_scale);
+            let height = height.max(DEFAULT_WINDOW_HEIGHT * next_scale);
+            window
+                .window()
+                .set_size(slint::LogicalSize::new(width, height));
+            let settings = UiSettings {
+                width,
+                height,
+                font_scale: next_scale,
+            };
+            match save_ui_settings(&callback_ui_config, settings) {
+                Ok(()) => {
+                    callback_saved_size.set((width, height));
+                    window.set_settings_error("".into());
+                }
+                Err(error) => {
+                    eprintln!("Could not save UI settings: {error}");
+                    window.set_settings_error(format!("Gagal menyimpan: {error}").into());
+                }
+            }
+        }
+    });
 
     let current_rating = Arc::new(AtomicU32::new(initial_rating));
     let callback_rating = Arc::clone(&current_rating);
@@ -226,18 +403,46 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     });
 
+    let callback_saved_size = std::rc::Rc::clone(&last_saved_size);
+    let callback_ui_config = ui_config_file.clone();
+    let weak_window = window.as_weak();
+    let settings_timer = slint::Timer::default();
+    settings_timer.start(
+        slint::TimerMode::Repeated,
+        Duration::from_secs(1),
+        move || {
+            if let Some(window) = weak_window.upgrade() {
+                let (width, height) = window_size(&window);
+                let (saved_width, saved_height) = callback_saved_size.get();
+                if (width - saved_width).abs() > 1.0 || (height - saved_height).abs() > 1.0 {
+                    match save_ui_settings(&callback_ui_config, settings_for_window(&window)) {
+                        Ok(()) => callback_saved_size.set((width, height)),
+                        Err(error) => {
+                            eprintln!("Could not save UI settings: {error}");
+                            window.set_settings_error(format!("Gagal menyimpan: {error}").into());
+                        }
+                    }
+                }
+            }
+        },
+    );
+
     let result = window.run();
     stop.store(true, Ordering::Relaxed);
     if worker.join().is_err() {
         return Err(io::Error::other("UPS polling thread panicked").into());
     }
     result?;
+    save_ui_settings(&ui_config_file, settings_for_window(&window))?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{chart_paths, load_rating, operating_mode, save_rating};
+    use super::{
+        chart_paths, load_rating, load_ui_settings, operating_mode, save_rating, save_ui_settings,
+        UiSettings, DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH,
+    };
     use crate::ups::parser::parse_q1;
     use std::fs;
 
@@ -267,6 +472,37 @@ mod tests {
         save_rating(&path, 480).unwrap();
         assert_eq!(load_rating(&path).unwrap(), 480);
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn ui_settings_round_trip_and_missing_file_uses_defaults() {
+        let directory =
+            std::env::temp_dir().join(format!("eaton-monitor-ui-settings-{}", std::process::id()));
+        let path = directory.join("ui-settings");
+        let _ = fs::remove_dir_all(&directory);
+
+        assert_eq!(load_ui_settings(&path).unwrap(), UiSettings::default());
+        let settings = UiSettings {
+            width: 640.0,
+            height: 480.0,
+            font_scale: 1.4,
+        };
+        save_ui_settings(&path, settings).unwrap();
+        assert_eq!(load_ui_settings(&path).unwrap(), settings);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn ui_settings_keep_window_large_enough_for_scaled_text() {
+        let settings = UiSettings {
+            width: 100.0,
+            height: 100.0,
+            font_scale: 9.0,
+        }
+        .normalized();
+        assert_eq!(settings.font_scale, 2.4);
+        assert_eq!(settings.width, DEFAULT_WINDOW_WIDTH * 2.4);
+        assert_eq!(settings.height, DEFAULT_WINDOW_HEIGHT * 2.4);
     }
 
     #[test]
