@@ -4,11 +4,19 @@
 // VID: 0x0665
 // PID: 0x5161
 
+use crate::ups::parser::Q1Telemetry;
+#[cfg(not(windows))]
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+#[cfg(not(windows))]
+use std::thread::JoinHandle;
+
 #[cfg(windows)]
 const VENDOR_ID: u16 = 0x0665;
 #[cfg(windows)]
 const PRODUCT_ID: u16 = 0x5161;
-const PROBE_COMMANDS: &[&str] = &["QPI", "QS", "Q1", "QGS", "QMOD", "I", "F"];
 
 #[cfg(any(windows, test))]
 fn decode_hid_report(data: &[u8]) -> Result<[u8; 8], std::io::Error> {
@@ -21,13 +29,43 @@ fn decode_hid_report(data: &[u8]) -> Result<[u8; 8], std::io::Error> {
     Ok(report)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum ConnectionStatus {
+    Disconnected,
+    Connected,
+    Stale,
+}
+
+#[derive(Clone, Debug)]
+pub struct PollSnapshot {
+    pub status: ConnectionStatus,
+    pub telemetry: Option<Q1Telemetry>,
+    pub battery_percent: Option<f32>,
+    pub input_history: Vec<f32>,
+    pub output_history: Vec<f32>,
+    pub frequency_history: Vec<f32>,
+    pub temperature_history: Vec<f32>,
+    pub load_history: Vec<f32>,
+    pub battery_history: Vec<f32>,
+}
+
 #[cfg(windows)]
 mod windows {
-    use super::{decode_hid_report, PROBE_COMMANDS, PRODUCT_ID, VENDOR_ID};
+    use super::{decode_hid_report, ConnectionStatus, PollSnapshot, PRODUCT_ID, VENDOR_ID};
+    use crate::ups::parser::{estimated_battery_percent, parse_q1, parse_ratings, Q1Telemetry};
+    use crate::ups::protocol::{PROBE_COMMANDS, RATINGS_QUERY, TELEMETRY_QUERY};
     use hidapi::{HidApi, HidDevice};
+    use std::collections::VecDeque;
     use std::error::Error;
     use std::fs::File;
     use std::io::{self, Write};
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    use std::thread::{self, JoinHandle};
+    use std::time::Duration;
     use std::time::Instant;
 
     const REPORT_DATA_LEN: usize = 8;
@@ -36,10 +74,60 @@ mod windows {
     const MAX_FLUSH_REPORTS: usize = 32;
     const MAX_FLUSH_TIME_MS: u128 = 3_000;
     const MAX_REPLY_LEN: usize = 512;
+    const HISTORY_LEN: usize = 60;
 
     struct Reply {
         bytes: Vec<u8>,
         timed_out: bool,
+    }
+
+    #[derive(Default)]
+    struct History {
+        input: VecDeque<f32>,
+        output: VecDeque<f32>,
+        frequency: VecDeque<f32>,
+        temperature: VecDeque<f32>,
+        load: VecDeque<f32>,
+        battery: VecDeque<f32>,
+    }
+
+    impl History {
+        fn push(queue: &mut VecDeque<f32>, value: f32) {
+            if queue.len() == HISTORY_LEN {
+                queue.pop_front();
+            }
+            queue.push_back(value);
+        }
+
+        fn add(&mut self, telemetry: &Q1Telemetry, battery_percent: Option<f32>) {
+            Self::push(&mut self.input, telemetry.input_voltage);
+            Self::push(&mut self.output, telemetry.output_voltage);
+            Self::push(&mut self.frequency, telemetry.frequency_hz);
+            Self::push(&mut self.temperature, telemetry.battery_temperature_c);
+            Self::push(&mut self.load, telemetry.load_percent);
+            if let Some(percent) = battery_percent {
+                Self::push(&mut self.battery, percent);
+            }
+        }
+
+        fn snapshot(
+            &self,
+            status: ConnectionStatus,
+            telemetry: Option<Q1Telemetry>,
+            battery_percent: Option<f32>,
+        ) -> PollSnapshot {
+            PollSnapshot {
+                status,
+                telemetry,
+                battery_percent,
+                input_history: self.input.iter().copied().collect(),
+                output_history: self.output.iter().copied().collect(),
+                frequency_history: self.frequency.iter().copied().collect(),
+                temperature_history: self.temperature.iter().copied().collect(),
+                load_history: self.load.iter().copied().collect(),
+                battery_history: self.battery.iter().copied().collect(),
+            }
+        }
     }
 
     fn log_line(log: &mut File, line: &str) -> io::Result<()> {
@@ -138,6 +226,97 @@ mod windows {
         .into())
     }
 
+    fn open_device() -> Result<(HidApi, HidDevice), Box<dyn Error>> {
+        let api = HidApi::new()?;
+        let device = api.open(VENDOR_ID, PRODUCT_ID)?;
+        Ok((api, device))
+    }
+
+    fn poll_loop<F>(stop: Arc<AtomicBool>, on_update: F)
+    where
+        F: Fn(PollSnapshot) + Send + 'static,
+    {
+        let mut connection: Option<(HidApi, HidDevice)> = None;
+        let mut battery_nominal = None;
+        let mut ratings_queried = false;
+        let mut history = History::default();
+
+        while !stop.load(Ordering::Relaxed) {
+            if connection.is_none() {
+                match open_device() {
+                    Ok(opened) => {
+                        connection = Some(opened);
+                        battery_nominal = None;
+                        ratings_queried = false;
+                    }
+                    Err(error) => {
+                        eprintln!("UPS USB connection failed: {error}");
+                        on_update(history.snapshot(ConnectionStatus::Disconnected, None, None));
+                        thread::sleep(Duration::from_secs(1));
+                        continue;
+                    }
+                }
+            }
+
+            let device = &connection.as_ref().expect("connected device").1;
+            if !ratings_queried {
+                ratings_queried = true;
+                match exchange(device, RATINGS_QUERY) {
+                    Ok(reply) => match parse_ratings(&reply.bytes) {
+                        Ok(ratings) => battery_nominal = Some(ratings.nominal_battery_voltage),
+                        Err(error) => eprintln!("UPS ratings response is invalid: {error}"),
+                    },
+                    Err(error) => {
+                        eprintln!("UPS ratings query failed: {error}");
+                        connection = None;
+                        battery_nominal = None;
+                        on_update(history.snapshot(ConnectionStatus::Disconnected, None, None));
+                        thread::sleep(Duration::from_secs(1));
+                        continue;
+                    }
+                }
+            }
+
+            match exchange(device, TELEMETRY_QUERY) {
+                Ok(reply) => match parse_q1(&reply.bytes) {
+                    Ok(telemetry) => {
+                        let battery_percent = battery_nominal.and_then(|nominal| {
+                            estimated_battery_percent(telemetry.battery_voltage, nominal)
+                        });
+                        history.add(&telemetry, battery_percent);
+                        on_update(history.snapshot(
+                            ConnectionStatus::Connected,
+                            Some(telemetry),
+                            battery_percent,
+                        ));
+                    }
+                    Err(error) => {
+                        eprintln!("UPS Q1 response is invalid: {error}");
+                        on_update(history.snapshot(ConnectionStatus::Stale, None, None));
+                    }
+                },
+                Err(error) => {
+                    eprintln!("UPS Q1 query failed: {error}");
+                    connection = None;
+                    battery_nominal = None;
+                    ratings_queried = false;
+                    on_update(history.snapshot(ConnectionStatus::Disconnected, None, None));
+                    thread::sleep(Duration::from_secs(1));
+                    continue;
+                }
+            }
+
+            thread::sleep(Duration::from_millis(500));
+        }
+    }
+
+    pub fn start_polling<F>(stop: Arc<AtomicBool>, on_update: F) -> JoinHandle<()>
+    where
+        F: Fn(PollSnapshot) + Send + 'static,
+    {
+        thread::spawn(move || poll_loop(stop, on_update))
+    }
+
     pub fn probe() -> Result<(), Box<dyn Error>> {
         let executable = std::env::current_exe()?;
         let directory = executable.parent().ok_or_else(|| {
@@ -195,7 +374,7 @@ mod windows {
 }
 
 #[cfg(windows)]
-pub use windows::probe;
+pub use windows::{probe, start_polling};
 
 #[cfg(not(windows))]
 pub fn probe() -> Result<(), Box<dyn std::error::Error>> {
@@ -206,16 +385,37 @@ pub fn probe() -> Result<(), Box<dyn std::error::Error>> {
     .into())
 }
 
+#[cfg(not(windows))]
+pub fn start_polling<F>(stop: Arc<AtomicBool>, on_update: F) -> JoinHandle<()>
+where
+    F: Fn(PollSnapshot) + Send + 'static,
+{
+    std::thread::spawn(move || {
+        while !stop.load(Ordering::Relaxed) {
+            on_update(PollSnapshot {
+                status: ConnectionStatus::Disconnected,
+                telemetry: None,
+                battery_percent: None,
+                input_history: Vec::new(),
+                output_history: Vec::new(),
+                frequency_history: Vec::new(),
+                temperature_history: Vec::new(),
+                load_history: Vec::new(),
+                battery_history: Vec::new(),
+            });
+            std::thread::sleep(std::time::Duration::from_secs(1));
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{decode_hid_report, PROBE_COMMANDS};
+    use super::decode_hid_report;
+    use crate::ups::protocol::PROBE_COMMANDS;
 
     #[test]
     fn probe_commands_are_read_only_allowlist() {
-        assert_eq!(
-            PROBE_COMMANDS,
-            &["QPI", "QS", "Q1", "QGS", "QMOD", "I", "F"]
-        );
+        assert_eq!(PROBE_COMMANDS, ["QPI", "QS", "Q1", "QGS", "QMOD", "I", "F"]);
         assert!(!PROBE_COMMANDS.contains(&"Q"));
     }
 

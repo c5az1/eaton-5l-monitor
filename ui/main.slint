@@ -1,138 +1,353 @@
-export component MainWindow inherits Window {
-    title: "Eaton 5L Monitor";
-    width: 900px;
-    height: 620px;
-    background: #10141c;
+import "../assets/JetBrainsMono-Regular.ttf";
+import "../assets/JetBrainsMono-Bold.ttf";
 
-    in-out property<string> connection_status: "Disconnected";
-    in-out property<string> app_version: "";
-    in-out property<string> input_voltage: "-- V";
-    in-out property<string> output_voltage: "-- V";
-    in-out property<string> battery_voltage: "-- V";
-    in-out property<string> battery_capacity: "--%";
-    in-out property<string> load_percentage: "--%";
-    in-out property<string> frequency: "-- Hz";
-    in-out property<string> operating_mode: "Unknown";
+component HistoryCard inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value-color;
+    in property <string> axis-label;
+    in property <string> chart-line;
+    in property <string> chart-fill;
+
+    background: #2b2b2b;
+    border-color: #3e3e3e;
+    border-width: 1px;
+    border-radius: 5px;
 
     VerticalLayout {
-        padding: 24px;
-        spacing: 16px;
+        padding: 6px;
+        spacing: 2px;
 
         HorizontalLayout {
-            alignment: space-between;
-
+            height: 14px;
             Text {
-                text: "EATON 5L MONITOR";
-                color: #f1f5f9;
-                font-size: 24px;
+                text: root.label;
+                color: #c9c9c9;
+                font-size: 8px;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; background: transparent; }
+            Text {
+                text: root.value;
+                color: root.value-color;
+                font-size: 11px;
                 font-weight: 700;
-            }
-
-            Text {
-                text: root.connection_status;
-                color: #83e6ae;
-                font-size: 12px;
-            }
-        }
-
-        Text {
-            text: "POWER MONITORING";
-            color: #8995a8;
-            font-size: 11px;
-        }
-
-        GridLayout {
-            spacing: 12px;
-
-            for item[index] in [
-                { name: "INPUT VOLTAGE", value: root.input_voltage },
-                { name: "OUTPUT VOLTAGE", value: root.output_voltage },
-                { name: "BATTERY", value: root.battery_capacity },
-                { name: "UPS LOAD", value: root.load_percentage }
-            ]: Rectangle {
-                row: index / 2;
-                col: Math.mod(index, 2);
-                background: #1b2330;
-                border-radius: 10px;
-                min-height: 110px;
-
-                VerticalLayout {
-                    padding: 16px;
-                    alignment: center;
-                    Text {
-                        text: item.name;
-                        color: #8995a8;
-                        font-size: 11px;
-                    }
-                    Text {
-                        text: item.value;
-                        color: #f1f5f9;
-                        font-size: 28px;
-                        font-weight: 700;
-                    }
-                }
-            }
-        }
-
-        Text {
-            text: "ELECTRICAL DETAILS";
-            color: #8995a8;
-            font-size: 11px;
-        }
-
-        Rectangle {
-            background: #1b2330;
-            border-radius: 10px;
-
-            VerticalLayout {
-                padding: 16px;
-                spacing: 14px;
-
-                HorizontalLayout {
-                    Text { text: "Battery Voltage"; color: #aab5c5; }
-                    horizontal-stretch: 1;
-                    Text { text: root.battery_voltage; color: #f1f5f9; }
-                }
-
-                HorizontalLayout {
-                    Text { text: "Frequency"; color: #aab5c5; }
-                    horizontal-stretch: 1;
-                    Text { text: root.frequency; color: #f1f5f9; }
-                }
-
-                HorizontalLayout {
-                    Text { text: "Operating Mode"; color: #aab5c5; }
-                    horizontal-stretch: 1;
-                    Text { text: root.operating_mode; color: #83e6ae; }
-                }
-            }
-        }
-
-        Text {
-            text: "VOLTAGE HISTORY";
-            color: #8995a8;
-            font-size: 11px;
-        }
-
-        Rectangle {
-            background: #1b2330;
-            border-radius: 10px;
-            min-height: 100px;
-
-            Text {
-                text: "Voltage history chart - awaiting telemetry";
-                color: #8995a8;
-                horizontal-alignment: center;
                 vertical-alignment: center;
             }
         }
 
-        horizontal-stretch: 1;
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.axis-label;
+                width: 14px;
+                color: #777777;
+                font-size: 6px;
+                vertical-alignment: top;
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                background: #262626;
+                clip: true;
 
-        Text {
-            text: "Eaton 5L | VID 0665 | PID 5161 | v" + root.app_version;
-            color: #64748b;
-            font-size: 10px;
+                Rectangle {
+                    y: parent.height / 2;
+                    height: 1px;
+                    width: 100%;
+                    background: #3e3e3e;
+                }
+                Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    commands: root.chart-fill;
+                    fill: root.value-color;
+                    opacity: 0.18;
+                }
+                Path {
+                    width: 100%;
+                    height: 100%;
+                    viewbox-width: 100;
+                    viewbox-height: 100;
+                    commands: root.chart-line;
+                    fill: transparent;
+                    stroke: root.value-color;
+                    stroke-width: 1px;
+                }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "eaton 5L";
+    no-frame: true;
+    width: 380px;
+    height: 306px;
+    preferred-width: 380px;
+    preferred-height: 306px;
+    background: #202020;
+    default-font-family: "JetBrains Mono";
+
+    in-out property <string> app-version: "";
+    in-out property <string> connection-status: "Disconnected";
+    in-out property <color> connection-color: #858585;
+    in-out property <string> operating-mode: "--";
+    in-out property <string> input-voltage: "--";
+    in-out property <string> output-voltage: "--";
+    in-out property <string> frequency: "--";
+    in-out property <string> battery-temperature: "--";
+    in-out property <string> load-display: "--";
+    in-out property <string> battery-display: "--";
+    in-out property <string> input-line: "";
+    in-out property <string> input-fill: "";
+    in-out property <string> output-line: "";
+    in-out property <string> output-fill: "";
+    in-out property <string> frequency-line: "";
+    in-out property <string> frequency-fill: "";
+    in-out property <string> temperature-line: "";
+    in-out property <string> temperature-fill: "";
+    in-out property <string> load-line: "";
+    in-out property <string> load-fill: "";
+    in-out property <string> battery-line: "";
+    in-out property <string> battery-fill: "";
+    in-out property <string> rating-input: "360";
+    in-out property <string> settings-error: "";
+    in-out property <bool> settings-open: false;
+    callback save-rating(string);
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: "Keluar";
+                activated => { root.close(); }
+            }
+        }
+
+        Rectangle {
+            width: 100%;
+            height: 100%;
+            background: #202020;
+            border-color: #3e3e3e;
+            border-width: 1px;
+
+            VerticalLayout {
+                padding: 7px;
+                spacing: 4px;
+
+                WindowMoveArea {
+                    height: 16px;
+                    HorizontalLayout {
+                        spacing: 4px;
+                        Text {
+                            text: "eaton 5L";
+                            color: #f2f2f2;
+                            font-size: 11px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                        }
+                        Text {
+                            text: "v" + root.app-version;
+                            color: #999999;
+                            font-size: 8px;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; background: transparent; }
+                        Text {
+                            text: root.connection-status + " · " + root.operating-mode;
+                            color: root.connection-color;
+                            font-size: 7px;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            width: 17px;
+                            height: 16px;
+                            clicked => {
+                                root.settings-error = "";
+                                root.settings-open = !root.settings-open;
+                            }
+                            Text {
+                                text: "⚙";
+                                color: #aaaaaa;
+                                font-size: 14px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+
+                GridLayout {
+                    height: 172px;
+                    spacing: 4px;
+
+                    HistoryCard {
+                        row: 0;
+                        col: 0;
+                        label: "Input";
+                        value: root.input-voltage;
+                        value-color: #4ccc7d;
+                        axis-label: "240";
+                        chart-line: root.input-line;
+                        chart-fill: root.input-fill;
+                    }
+                    HistoryCard {
+                        row: 0;
+                        col: 1;
+                        label: "Output";
+                        value: root.output-voltage;
+                        value-color: #4ccc7d;
+                        axis-label: "240";
+                        chart-line: root.output-line;
+                        chart-fill: root.output-fill;
+                    }
+                    HistoryCard {
+                        row: 1;
+                        col: 0;
+                        label: "Frekuensi";
+                        value: root.frequency;
+                        value-color: #ffffff;
+                        axis-label: "51";
+                        chart-line: root.frequency-line;
+                        chart-fill: root.frequency-fill;
+                    }
+                    HistoryCard {
+                        row: 1;
+                        col: 1;
+                        label: "Suhu baterai";
+                        value: root.battery-temperature;
+                        value-color: #facc52;
+                        axis-label: "50";
+                        chart-line: root.temperature-line;
+                        chart-fill: root.temperature-fill;
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    background: #2b2b2b;
+                    border-color: #3e3e3e;
+                    border-width: 1px;
+                    border-radius: 5px;
+
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 2px;
+                        HorizontalLayout {
+                            height: 13px;
+                            Text { text: "Beban"; color: #c9c9c9; font-size: 8px; vertical-alignment: center; }
+                            Text { text: root.load-display; color: #ed5959; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; background: transparent; }
+                            Text { text: "Baterai"; color: #c9c9c9; font-size: 8px; vertical-alignment: center; }
+                            Text { text: root.battery-display; color: #4ccc7d; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+                        }
+                        HorizontalLayout {
+                            vertical-stretch: 1;
+                            spacing: 3px;
+                            VerticalLayout {
+                                width: 17px;
+                                Text { text: "100"; color: #777777; font-size: 6px; vertical-alignment: top; }
+                                Rectangle { vertical-stretch: 1; background: transparent; }
+                                Text { text: "50"; color: #777777; font-size: 6px; vertical-alignment: center; }
+                                Rectangle { vertical-stretch: 1; background: transparent; }
+                                Text { text: "0"; color: #777777; font-size: 6px; vertical-alignment: bottom; }
+                            }
+                            Rectangle {
+                                vertical-stretch: 1;
+                                background: #262626;
+                                clip: true;
+                                Rectangle { y: parent.height / 2; height: 1px; width: 100%; background: #3e3e3e; }
+                                Path {
+                                    width: 100%;
+                                    height: 100%;
+                                    viewbox-width: 100;
+                                    viewbox-height: 100;
+                                    commands: root.battery-fill;
+                                    fill: #4ccc7d;
+                                    opacity: 0.18;
+                                }
+                                Path {
+                                    width: 100%;
+                                    height: 100%;
+                                    viewbox-width: 100;
+                                    viewbox-height: 100;
+                                    commands: root.load-fill;
+                                    fill: #ed5959;
+                                    opacity: 0.12;
+                                }
+                                Path {
+                                    width: 100%;
+                                    height: 100%;
+                                    viewbox-width: 100;
+                                    viewbox-height: 100;
+                                    commands: root.battery-line;
+                                    fill: transparent;
+                                    stroke: #4ccc7d;
+                                    stroke-width: 1px;
+                                }
+                                Path {
+                                    width: 100%;
+                                    height: 100%;
+                                    viewbox-width: 100;
+                                    viewbox-height: 100;
+                                    commands: root.load-line;
+                                    fill: transparent;
+                                    stroke: #ed5959;
+                                    stroke-width: 1px;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.settings-open: Rectangle {
+                x: parent.width - self.width - 8px;
+                y: 25px;
+                width: 154px;
+                height: 70px;
+                z: 2;
+                background: #2b2b2b;
+                border-color: #3e3e3e;
+                border-width: 1px;
+                border-radius: 4px;
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 4px;
+                    Text { text: "Rating daya (W)"; color: #c9c9c9; font-size: 7px; }
+                    HorizontalLayout {
+                        spacing: 4px;
+                        TextInput {
+                            width: 75px;
+                            height: 20px;
+                            text <=> root.rating-input;
+                            font-family: "JetBrains Mono";
+                            font-size: 8px;
+                        }
+                        Text { text: "W"; color: #c9c9c9; font-size: 8px; vertical-alignment: center; }
+                        TouchArea {
+                            horizontal-stretch: 1;
+                            height: 20px;
+                            clicked => { root.save-rating(root.rating-input); }
+                            Rectangle {
+                                width: 100%;
+                                height: 100%;
+                                background: #3e3e3e;
+                                border-radius: 3px;
+                                Text { text: "Simpan"; color: #f2f2f2; font-size: 7px; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.settings-error;
+                        color: #ed5959;
+                        font-size: 6px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
         }
     }
 }

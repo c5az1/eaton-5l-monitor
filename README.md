@@ -1,6 +1,6 @@
 # Eaton 5L Monitor
 
-A Slint desktop application for monitoring an Eaton 5L UPS. The current interface displays demonstration telemetry; USB telemetry integration is still under development.
+A Slint desktop application that reads telemetry from an Eaton 5L UPS over USB (VID `0665`, PID `5161`) and displays a compact live monitor.
 
 ## Technology
 
@@ -51,6 +51,12 @@ The workflow version is `X.Y.Z-build.N`. When `version` is supplied, its `X.Y.Z`
 
 Prerelease tags and tags that are not valid SemVer are ignored. If no stable version tag exists, it uses the current `Cargo.toml` version. The resulting package version is available to Rust through Cargo's `CARGO_PKG_VERSION` and displayed in the application footer.
 
+## UPS monitoring
+
+The app polls the observed Q1 status response and the F ratings response. It shows input/output voltage, frequency, battery temperature, load, operating mode, and an estimated battery percentage (marked with `~`). The battery percentage is estimated from battery voltage and the nominal battery voltage reported by the UPS. Load watts use a default rating of 360 W. The four history charts and the combined load/battery chart keep the last 60 successful samples; failed readings display `--` and do not add graph points.
+
+Use the gear icon to change the watt rating. The value is stored in the user's configuration directory (`%APPDATA%\eaton-5l-monitor\rating-watts` on Windows). The frameless window can be dragged by its header; right-click and choose **Keluar** to close it. JetBrains Mono is embedded; its OFL license is in [assets/OFL.txt](assets/OFL.txt).
+
 ## Probe UPS USB responses
 
-Run `eaton-5l-monitor.exe --probe` on Windows with the UPS connected to write the raw responses for the seven read-only Qx queries to the console and `ups-probe.log` next to the executable. No window is opened. Do not send other commands: some Qx commands control the UPS output.
+Run `eaton-5l-monitor.exe --probe` on Windows with the UPS connected to write raw text and hex responses for the seven read-only Qx queries to the console and `ups-probe.log` next to the executable. No window is opened. Do not send other commands: some Qx commands control the UPS output.
