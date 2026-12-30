@@ -240,6 +240,7 @@ mod windows {
         let mut battery_nominal = None;
         let mut ratings_queried = false;
         let mut history = History::default();
+        let mut last_status = None;
 
         while !stop.load(Ordering::Relaxed) {
             if connection.is_none() {
@@ -251,8 +252,11 @@ mod windows {
                     }
                     Err(error) => {
                         eprintln!("UPS USB connection failed: {error}");
-                        on_update(history.snapshot(ConnectionStatus::Disconnected, None, None));
-                        thread::sleep(Duration::from_secs(1));
+                        if last_status != Some(ConnectionStatus::Disconnected) {
+                            on_update(history.snapshot(ConnectionStatus::Disconnected, None, None));
+                            last_status = Some(ConnectionStatus::Disconnected);
+                        }
+                        thread::sleep(Duration::from_secs(2));
                         continue;
                     }
                 }
@@ -270,8 +274,11 @@ mod windows {
                         eprintln!("UPS ratings query failed: {error}");
                         connection = None;
                         battery_nominal = None;
-                        on_update(history.snapshot(ConnectionStatus::Disconnected, None, None));
-                        thread::sleep(Duration::from_secs(1));
+                        if last_status != Some(ConnectionStatus::Disconnected) {
+                            on_update(history.snapshot(ConnectionStatus::Disconnected, None, None));
+                            last_status = Some(ConnectionStatus::Disconnected);
+                        }
+                        thread::sleep(Duration::from_secs(2));
                         continue;
                     }
                 }
@@ -284,6 +291,7 @@ mod windows {
                             estimated_battery_percent(telemetry.battery_voltage, nominal)
                         });
                         history.add(&telemetry, battery_percent);
+                        last_status = Some(ConnectionStatus::Connected);
                         on_update(history.snapshot(
                             ConnectionStatus::Connected,
                             Some(telemetry),
@@ -292,6 +300,7 @@ mod windows {
                     }
                     Err(error) => {
                         eprintln!("UPS Q1 response is invalid: {error}");
+                        last_status = Some(ConnectionStatus::Stale);
                         on_update(history.snapshot(ConnectionStatus::Stale, None, None));
                     }
                 },
@@ -300,13 +309,16 @@ mod windows {
                     connection = None;
                     battery_nominal = None;
                     ratings_queried = false;
-                    on_update(history.snapshot(ConnectionStatus::Disconnected, None, None));
-                    thread::sleep(Duration::from_secs(1));
+                    if last_status != Some(ConnectionStatus::Disconnected) {
+                        on_update(history.snapshot(ConnectionStatus::Disconnected, None, None));
+                        last_status = Some(ConnectionStatus::Disconnected);
+                    }
+                    thread::sleep(Duration::from_secs(2));
                     continue;
                 }
             }
 
-            thread::sleep(Duration::from_millis(500));
+            thread::sleep(Duration::from_secs(2));
         }
     }
 
@@ -403,7 +415,7 @@ where
                 load_history: Vec::new(),
                 battery_history: Vec::new(),
             });
-            std::thread::sleep(std::time::Duration::from_secs(1));
+            std::thread::sleep(std::time::Duration::from_secs(2));
         }
     })
 }

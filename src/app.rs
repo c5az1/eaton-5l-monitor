@@ -3,6 +3,7 @@ use crate::ups::usb::{self, ConnectionStatus, PollSnapshot};
 use crate::MainWindow;
 use slint::ComponentHandle;
 use std::error::Error;
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -65,28 +66,30 @@ fn chart_paths(values: &[f32], minimum: f32, maximum: f32) -> (String, String) {
         return (String::new(), String::new());
     }
 
-    let points = values
-        .iter()
-        .enumerate()
-        .map(|(index, value)| {
-            let x = if values.len() == 1 {
-                0.0
-            } else {
-                index as f32 * 100.0 / (values.len() - 1) as f32
-            };
-            let normalized = ((*value - minimum) / (maximum - minimum)).clamp(0.0, 1.0);
-            (x, (1.0 - normalized) * 100.0)
-        })
-        .collect::<Vec<_>>();
+    let capacity = values.len().saturating_mul(16).saturating_add(32);
+    let mut line = String::with_capacity(capacity);
+    let mut fill = String::with_capacity(capacity);
+    let point = |index: usize, value: f32| {
+        let x = if values.len() == 1 {
+            0.0
+        } else {
+            index as f32 * 100.0 / (values.len() - 1) as f32
+        };
+        let normalized = ((value - minimum) / (maximum - minimum)).clamp(0.0, 1.0);
+        (x, (1.0 - normalized) * 100.0)
+    };
 
-    let mut line = format!("M {:.2} {:.2}", points[0].0, points[0].1);
-    for (x, y) in points.iter().skip(1) {
-        line.push_str(&format!(" L {x:.2} {y:.2}"));
-    }
-
-    let mut fill = format!("M 0 100 L {:.2} {:.2}", points[0].0, points[0].1);
-    for (x, y) in points.iter().skip(1) {
-        fill.push_str(&format!(" L {x:.2} {y:.2}"));
+    let (first_x, first_y) = point(0, values[0]);
+    write!(&mut line, "M {first_x:.2} {first_y:.2}")
+        .expect("writing chart coordinates to a String cannot fail");
+    write!(&mut fill, "M 0 100 L {first_x:.2} {first_y:.2}")
+        .expect("writing chart coordinates to a String cannot fail");
+    for (index, value) in values.iter().copied().enumerate().skip(1) {
+        let (x, y) = point(index, value);
+        write!(&mut line, " L {x:.2} {y:.2}")
+            .expect("writing chart coordinates to a String cannot fail");
+        write!(&mut fill, " L {x:.2} {y:.2}")
+            .expect("writing chart coordinates to a String cannot fail");
     }
     fill.push_str(" L 100 100 Z");
     (line, fill)
@@ -115,6 +118,12 @@ fn clear_telemetry(window: &MainWindow) {
 }
 
 fn update_window(window: &MainWindow, snapshot: PollSnapshot, rating_watts: u32) {
+    if snapshot.status == ConnectionStatus::Disconnected
+        && window.get_connection_status().as_str() == "Disconnected"
+    {
+        return;
+    }
+
     let (status, status_color) = match snapshot.status {
         ConnectionStatus::Disconnected => {
             ("Disconnected", slint::Color::from_rgb_u8(133, 133, 133))

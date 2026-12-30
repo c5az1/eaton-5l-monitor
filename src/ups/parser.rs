@@ -32,11 +32,7 @@ impl fmt::Display for ParseError {
 
 impl std::error::Error for ParseError {}
 
-fn fields<'a>(
-    reply: &'a [u8],
-    prefix: u8,
-    expected_len: usize,
-) -> Result<Vec<&'a str>, ParseError> {
+fn fields(reply: &[u8], prefix: u8, expected_len: usize) -> Result<Vec<&str>, ParseError> {
     if reply.len() != expected_len || reply.first() != Some(&prefix) || reply.last() != Some(&b'\r')
     {
         return Err(ParseError(format!(
