@@ -1,0 +1,30 @@
+Eaton 5L USB probe (VID 0665, PID 5161)
+QPI:
+  error: unexpected HID report ID 81
+  text: ""
+  hex:
+QS:
+  error: unexpected HID report ID 81
+  text: ""
+  hex:
+Q1:
+  error: unexpected HID report ID 40
+  text: ""
+  hex:
+QGS:
+  error: unexpected HID report ID 48
+  text: ""
+  hex:
+QMOD:
+  error: unexpected HID report ID 46
+  text: ""
+  hex:
+I:
+  error: unexpected HID report ID 48
+  text: ""
+  hex:
+F:
+  error: unexpected HID report ID 32
+  text: ""
+  hex:
+Log written to F:\eaton 5l monitor\ups-probe.log
