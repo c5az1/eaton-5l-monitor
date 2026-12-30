@@ -10,9 +10,20 @@ const VENDOR_ID: u16 = 0x0665;
 const PRODUCT_ID: u16 = 0x5161;
 const PROBE_COMMANDS: &[&str] = &["QPI", "QS", "Q1", "QGS", "QMOD", "I", "F"];
 
+#[cfg(any(windows, test))]
+fn decode_hid_report(data: &[u8]) -> Result<[u8; 8], std::io::Error> {
+    let report: [u8; 8] = data.try_into().map_err(|_| {
+        std::io::Error::new(
+            std::io::ErrorKind::UnexpectedEof,
+            format!("short HID report: received {} of 8 data bytes", data.len()),
+        )
+    })?;
+    Ok(report)
+}
+
 #[cfg(windows)]
 mod windows {
-    use super::{PROBE_COMMANDS, PRODUCT_ID, VENDOR_ID};
+    use super::{decode_hid_report, PROBE_COMMANDS, PRODUCT_ID, VENDOR_ID};
     use hidapi::{HidApi, HidDevice};
     use std::error::Error;
     use std::fs::File;
@@ -48,29 +59,12 @@ mod windows {
     }
 
     fn read_report(device: &HidDevice, timeout_ms: i32) -> Result<Option<[u8; 8]>, Box<dyn Error>> {
-        let mut report = [0_u8; REPORT_DATA_LEN + 1];
+        let mut report = [0_u8; REPORT_DATA_LEN];
         let length = device.read_timeout(&mut report, timeout_ms)?;
         if length == 0 {
             return Ok(None);
         }
-        if report[0] != 0 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("unexpected HID report ID {}", report[0]),
-            )
-            .into());
-        }
-        if length < report.len() {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                format!("short HID report: received {} bytes", length - 1),
-            )
-            .into());
-        }
-
-        let mut data = [0_u8; REPORT_DATA_LEN];
-        data.copy_from_slice(&report[1..]);
-        Ok(Some(data))
+        Ok(Some(decode_hid_report(&report[..length])?))
     }
 
     fn flush_stale_reports(device: &HidDevice) -> Result<(), Box<dyn Error>> {
@@ -214,7 +208,7 @@ pub fn probe() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::PROBE_COMMANDS;
+    use super::{decode_hid_report, PROBE_COMMANDS};
 
     #[test]
     fn probe_commands_are_read_only_allowlist() {
@@ -223,5 +217,12 @@ mod tests {
             &["QPI", "QS", "Q1", "QGS", "QMOD", "I", "F"]
         );
         assert!(!PROBE_COMMANDS.contains(&"Q"));
+    }
+
+    #[test]
+    fn hid_report_keeps_first_payload_byte_and_requires_eight_bytes() {
+        let payload = b"QPI\r\0\0\0\0";
+        assert_eq!(decode_hid_report(payload).unwrap(), *payload);
+        assert!(decode_hid_report(&payload[..7]).is_err());
     }
 }
