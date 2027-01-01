@@ -294,7 +294,56 @@ fn set_kwh_bar(window: &MainWindow, index: usize, height: f32, label: &str) {
     }
 }
 
-fn set_kwh_card(window: &MainWindow, readings: &[DailyReading], today: NaiveDate) {
+fn update_kwh_tooltip(window: &MainWindow, readings: &[DailyReading], fraction: f32) {
+    let index = ((fraction.clamp(0.0, 1.0) * readings.len() as f32).floor() as usize)
+        .min(readings.len() - 1);
+    let reading = &readings[index];
+    window.set_kwh_hover_index(index as i32);
+    window.set_kwh_tooltip_date(reading.date.format("%Y-%m-%d").to_string().into());
+    window.set_kwh_tooltip_value(
+        reading
+            .kwh
+            .map(|value| format!("~{value:.2} kWh"))
+            .unwrap_or_else(|| "Tidak ada data".to_owned())
+            .into(),
+    );
+}
+
+fn update_load_chart_tooltip(window: &MainWindow, charts: &ChartData, rating: u32, fraction: f32) {
+    let Some(last_index) = charts.load.len().checked_sub(1) else {
+        window.set_load_chart_hover_index(-1);
+        return;
+    };
+    let index = (fraction.clamp(0.0, 1.0) * last_index as f32).round() as usize;
+    let load = charts.load[index];
+    let battery = charts
+        .battery
+        .get(index)
+        .copied()
+        .filter(|value| value.is_finite());
+    window.set_load_chart_hover_index(index as i32);
+    window.set_load_chart_hover_x(if last_index == 0 {
+        0.0
+    } else {
+        index as f32 / last_index as f32
+    });
+    window.set_load_chart_hover_y((100.0 - load).clamp(0.0, 100.0) / 100.0);
+    window.set_battery_chart_hover_y(
+        battery
+            .map(|value| (100.0 - value).clamp(0.0, 100.0) / 100.0)
+            .unwrap_or(-1.0),
+    );
+    window.set_load_tooltip_watts(format!("~{:.0} W", load * rating as f32 / 100.0).into());
+    window.set_battery_tooltip_percent(
+        battery
+            .map(|value| format!("~{value:.0}%"))
+            .unwrap_or_else(|| "~--%".to_owned())
+            .into(),
+    );
+}
+
+fn set_kwh_card(window: &MainWindow, tracker: &EnergyTracker, today: NaiveDate) {
+    let readings = tracker.last_seven_days(today);
     let max_value = readings
         .iter()
         .filter_map(|reading| reading.kwh)
@@ -318,19 +367,20 @@ fn set_kwh_card(window: &MainWindow, readings: &[DailyReading], today: NaiveDate
         );
     }
 
-    match readings
+    let today_total = readings
         .iter()
         .find(|reading| reading.date == today)
-        .and_then(|reading| reading.kwh)
-    {
-        Some(value) => {
-            window.set_kwh_total(format!("{value:.2}").into());
-            window.set_kwh_today_label("hari ini".into());
-        }
-        None => {
-            window.set_kwh_total("".into());
-            window.set_kwh_today_label("Tidak ada data".into());
-        }
+        .and_then(|reading| reading.kwh);
+    window.set_kwh_total(
+        today_total
+            .map(|value| format!("{value:.2}"))
+            .unwrap_or_else(|| "--".to_owned())
+            .into(),
+    );
+    window.set_kwh_month_total(format!("{:.2}", tracker.total_for_month(today)).into());
+
+    if window.get_kwh_hover_index() >= 0 {
+        update_kwh_tooltip(window, &readings, window.get_kwh_chart_hover_fraction());
     }
 }
 
@@ -432,11 +482,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     ));
     window.set_app_version(env!("CARGO_PKG_VERSION").into());
     window.set_rating_input(initial_rating.to_string().into());
-    set_kwh_card(
-        &window,
-        &initial_energy.last_seven_days(Local::now().date_naive()),
-        Local::now().date_naive(),
-    );
+    set_kwh_card(&window, &initial_energy, Local::now().date_naive());
 
     let last_saved_size = std::rc::Rc::new(std::cell::Cell::new((
         initial_ui_settings.width,
@@ -534,22 +580,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             return;
         }
         let now = Local::now().date_naive();
-        let readings = callback_energy
+        let tracker = callback_energy
             .lock()
-            .expect("energy tracker mutex poisoned")
-            .last_seven_days(now);
-        let index = ((fraction.clamp(0.0, 1.0) * readings.len() as f32).floor() as usize)
-            .min(readings.len() - 1);
-        let reading = &readings[index];
-        window.set_kwh_hover_index(index as i32);
-        window.set_kwh_tooltip_date(reading.date.format("%Y-%m-%d").to_string().into());
-        window.set_kwh_tooltip_value(
-            reading
-                .kwh
-                .map(|value| format!("~{value:.2} kWh"))
-                .unwrap_or_else(|| "Tidak ada data".to_owned())
-                .into(),
-        );
+            .expect("energy tracker mutex poisoned");
+        update_kwh_tooltip(&window, &tracker.last_seven_days(now), fraction);
     });
 
     let weak_window = window.as_weak();
@@ -564,36 +598,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             return;
         }
         let charts = callback_charts.lock().expect("chart data mutex poisoned");
-        let Some(last_index) = charts.load.len().checked_sub(1) else {
-            return;
-        };
-        let index = (fraction.clamp(0.0, 1.0) * last_index as f32).round() as usize;
-        let load = charts.load[index];
-        let battery = charts
-            .battery
-            .get(index)
-            .copied()
-            .filter(|value| value.is_finite());
         let rating = callback_rating.load(Ordering::Relaxed);
-        window.set_load_chart_hover_index(index as i32);
-        window.set_load_chart_hover_x(if last_index == 0 {
-            0.0
-        } else {
-            index as f32 / last_index as f32
-        });
-        window.set_load_chart_hover_y((100.0 - load).clamp(0.0, 100.0) / 100.0);
-        window.set_battery_chart_hover_y(
-            battery
-                .map(|value| (100.0 - value).clamp(0.0, 100.0) / 100.0)
-                .unwrap_or(-1.0),
-        );
-        window.set_load_tooltip_watts(format!("~{:.0} W", load * rating as f32 / 100.0).into());
-        window.set_battery_tooltip_percent(
-            battery
-                .map(|value| format!("~{value:.0}%"))
-                .unwrap_or_else(|| "~--%".to_owned())
-                .into(),
-        );
+        update_load_chart_tooltip(&window, &charts, rating, fraction);
     });
 
     let (beeper_sender, beeper_receiver) = mpsc::channel();
@@ -662,16 +668,20 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             sampled_at,
                             sampled_instant,
                         );
-                        set_kwh_card(
-                            &window,
-                            &tracker.last_seven_days(now.date_naive()),
-                            now.date_naive(),
-                        );
+                        set_kwh_card(&window, &tracker, now.date_naive());
                     }
                     {
                         let mut charts = poll_charts.lock().expect("chart data mutex poisoned");
                         charts.load.clone_from(&snapshot.load_history);
                         charts.battery.clone_from(&snapshot.battery_history);
+                        if window.get_load_chart_hovering() {
+                            update_load_chart_tooltip(
+                                &window,
+                                &charts,
+                                rating,
+                                window.get_load_chart_hover_fraction(),
+                            );
+                        }
                     }
                     window.set_beeper_pending(poll_pending.load(Ordering::Relaxed));
                     update_window(&window, snapshot, rating);
@@ -722,7 +732,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 eprintln!("Could not save daily energy: {error}");
             }
             if let Some(window) = weak_window.upgrade() {
-                set_kwh_card(&window, &tracker.last_seven_days(now), now);
+                set_kwh_card(&window, &tracker, now);
             }
         },
     );

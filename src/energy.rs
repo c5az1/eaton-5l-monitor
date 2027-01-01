@@ -1,4 +1,4 @@
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::{Datelike, NaiveDate, NaiveDateTime};
 use std::collections::BTreeMap;
 use std::fs;
 use std::io;
@@ -157,6 +157,16 @@ impl EnergyTracker {
             .collect()
     }
 
+    pub fn total_for_month(&self, today: NaiveDate) -> f64 {
+        self.totals
+            .iter()
+            .filter(|(date, _)| {
+                date.year() == today.year() && date.month() == today.month() && **date <= today
+            })
+            .map(|(_, total)| total)
+            .sum()
+    }
+
     #[cfg(test)]
     fn total_for(&self, date: NaiveDate) -> Option<f64> {
         self.totals.get(&date).copied()
@@ -260,6 +270,44 @@ mod tests {
         assert_eq!(
             tracker.last_seven_days(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap())[5].kwh,
             Some(yesterday)
+        );
+    }
+
+    #[test]
+    fn monthly_total_sums_only_recorded_days_in_the_current_month() {
+        let mut tracker = EnergyTracker::default();
+        tracker
+            .totals
+            .insert(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(), 4.0);
+        tracker
+            .totals
+            .insert(NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(), 1.25);
+        tracker
+            .totals
+            .insert(NaiveDate::from_ymd_opt(2026, 12, 10).unwrap(), 2.5);
+        tracker
+            .totals
+            .insert(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(), 100.0);
+        tracker
+            .totals
+            .insert(NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(), 8.0);
+
+        assert_eq!(
+            tracker.total_for_month(NaiveDate::from_ymd_opt(2026, 12, 10).unwrap()),
+            3.75
+        );
+    }
+
+    #[test]
+    fn monthly_total_starts_at_zero_after_the_calendar_month_changes() {
+        let mut tracker = EnergyTracker::default();
+        tracker
+            .totals
+            .insert(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(), 3.75);
+
+        assert_eq!(
+            tracker.total_for_month(NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()),
+            0.0
         );
     }
 

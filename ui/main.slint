@@ -194,7 +194,7 @@ export component MainWindow inherits Window {
     in-out property <bool> beeper-pending: false;
     in-out property <string> beeper-message: "";
     in-out property <string> kwh-total: "";
-    in-out property <string> kwh-today-label: "Tidak ada data";
+    in-out property <string> kwh-month-total: "0.00";
     in-out property <float> kwh-bar-0: 0;
     in-out property <float> kwh-bar-1: 0;
     in-out property <float> kwh-bar-2: 0;
@@ -214,6 +214,7 @@ export component MainWindow inherits Window {
     in-out property <string> kwh-tooltip-value: "";
     in-out property <length> kwh-chart-mouse-x: 0px;
     in-out property <length> kwh-chart-mouse-y: 0px;
+    in-out property <float> kwh-chart-hover-fraction: 0;
     in-out property <bool> load-chart-hovering: false;
     in-out property <int> load-chart-hover-index: -1;
     in-out property <string> load-tooltip-watts: "";
@@ -223,6 +224,7 @@ export component MainWindow inherits Window {
     in-out property <float> battery-chart-hover-y: -1;
     in-out property <length> load-chart-mouse-x: 0px;
     in-out property <length> load-chart-mouse-y: 0px;
+    in-out property <float> load-chart-hover-fraction: 0;
     in-out property <bool> settings-open: false;
     in-out property <bool> menu-open: false;
     in-out property <length> menu-x: 0px;
@@ -461,15 +463,26 @@ export component MainWindow inherits Window {
                                         if self.has-hover {
                                             root.load-chart-mouse-x = self.mouse-x;
                                             root.load-chart-mouse-y = self.mouse-y;
+                                            root.load-chart-hover-fraction = self.mouse-x / self.width;
                                             root.load-chart-hover(self.mouse-x / self.width);
                                         } else {
                                             root.load-chart-hover(-1);
                                         }
                                     }
-                                    moved => {
-                                        root.load-chart-mouse-x = self.mouse-x;
-                                        root.load-chart-mouse-y = self.mouse-y;
-                                        root.load-chart-hover(self.mouse-x / self.width);
+                                    changed mouse-x => {
+                                        if self.has-hover {
+                                            root.load-chart-mouse-x = self.mouse-x;
+                                            root.load-chart-hover-fraction = self.mouse-x / self.width;
+                                            root.load-chart-hover(self.mouse-x / self.width);
+                                        }
+                                    }
+                                    changed mouse-y => {
+                                        if self.has-hover {
+                                            root.load-chart-mouse-x = self.mouse-x;
+                                            root.load-chart-mouse-y = self.mouse-y;
+                                            root.load-chart-hover-fraction = self.mouse-x / self.width;
+                                            root.load-chart-hover(self.mouse-x / self.width);
+                                        }
                                     }
                                 }
                                 if root.load-chart-hovering && root.load-chart-hover-index >= 0 : Rectangle {
@@ -521,28 +534,44 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             height: 14px * root.font-scale;
                             Text {
-                                text: "kWh";
-                                color: #c9c9c9;
-                                font-size: 8px * root.font-scale;
-                                vertical-alignment: center;
-                            }
-                            Rectangle { horizontal-stretch: 1; background: transparent; }
-                            Text {
                                 text: root.kwh-total;
-                                color: #f2f2f2;
-                                font-size: 11px * root.font-scale;
+                                horizontal-stretch: 1;
+                                color: #facc52;
+                                font-size: 10px * root.font-scale;
                                 font-weight: 700;
                                 vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: root.kwh-month-total;
+                                horizontal-stretch: 1;
+                                color: #f2f2f2;
+                                font-size: 10px * root.font-scale;
+                                font-weight: 700;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                overflow: elide;
                             }
                         }
-                        Text {
+                        HorizontalLayout {
                             height: 10px * root.font-scale;
-                            text: root.kwh-today-label;
-                            color: #999999;
-                            font-size: 7px * root.font-scale;
-                            horizontal-alignment: right;
-                            vertical-alignment: center;
-                            overflow: elide;
+                            Text {
+                                text: "kWh hari ini";
+                                horizontal-stretch: 1;
+                                color: #999999;
+                                font-size: 6px * root.font-scale;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: "kWh bln ini";
+                                horizontal-stretch: 1;
+                                color: #999999;
+                                font-size: 6px * root.font-scale;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
                         }
                         Rectangle {
                             vertical-stretch: 1;
@@ -564,15 +593,26 @@ export component MainWindow inherits Window {
                                     if self.has-hover {
                                         root.kwh-chart-mouse-x = self.mouse-x;
                                         root.kwh-chart-mouse-y = self.mouse-y;
+                                        root.kwh-chart-hover-fraction = self.mouse-x / self.width;
                                         root.kwh-chart-hover(self.mouse-x / self.width);
                                     } else {
                                         root.kwh-chart-hover(-1);
                                     }
                                 }
-                                moved => {
-                                    root.kwh-chart-mouse-x = self.mouse-x;
-                                    root.kwh-chart-mouse-y = self.mouse-y;
-                                    root.kwh-chart-hover(self.mouse-x / self.width);
+                                changed mouse-x => {
+                                    if self.has-hover {
+                                        root.kwh-chart-mouse-x = self.mouse-x;
+                                        root.kwh-chart-hover-fraction = self.mouse-x / self.width;
+                                        root.kwh-chart-hover(self.mouse-x / self.width);
+                                    }
+                                }
+                                changed mouse-y => {
+                                    if self.has-hover {
+                                        root.kwh-chart-mouse-x = self.mouse-x;
+                                        root.kwh-chart-mouse-y = self.mouse-y;
+                                        root.kwh-chart-hover-fraction = self.mouse-x / self.width;
+                                        root.kwh-chart-hover(self.mouse-x / self.width);
+                                    }
                                 }
                             }
                             if root.kwh-hover-index >= 0 : HoverTooltip {
